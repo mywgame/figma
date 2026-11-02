@@ -8,6 +8,7 @@ import { db } from '../../../src/db/index.ts';
 import { depositAddressRepository } from '../../repositories/depositAddressRepository.ts';
 import { BlockchainProvider } from '../interfaces/BlockchainProvider.ts';
 import { activeBlockchainProvider } from '../providers/index.ts';
+import { cleanEnv } from '../../utils/envUtils.ts';
 
 export class AddressService {
   constructor(private readonly provider: BlockchainProvider = activeBlockchainProvider) {}
@@ -72,7 +73,7 @@ export class AddressService {
 
     // 5. Create webhook subscription for this saved permanent address
     // If subscription fails, delete the DB record and throw error to keep DB strictly synced with Tatum
-    const webhookUrl = process.env.TATUM_WEBHOOK_URL || 'https://figma-metafirm.up.railway.app/api/v1/webhooks/tatum';
+    const webhookUrl = cleanEnv(process.env.TATUM_WEBHOOK_URL) || 'https://figma-metafirm.up.railway.app/api/v1/webhooks/tatum';
     if (this.provider.subscribeAddress) {
       try {
         await this.provider.subscribeAddress(network, address, webhookUrl);
@@ -151,7 +152,7 @@ export class AddressService {
     // (the address is already correctly active in the DB and valid on-chain) — we simply
     // log it, consistent with how getOrCreateDepositAddress treats this as best-effort
     // for the RPC-primary architecture.
-    const webhookUrl = process.env.TATUM_WEBHOOK_URL || 'https://figma-metafirm.up.railway.app/api/v1/webhooks/tatum';
+    const webhookUrl = cleanEnv(process.env.TATUM_WEBHOOK_URL) || 'https://figma-metafirm.up.railway.app/api/v1/webhooks/tatum';
     if (this.provider.subscribeAddress) {
       try {
         await this.provider.subscribeAddress(network, address, webhookUrl);

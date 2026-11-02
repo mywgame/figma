@@ -7,11 +7,12 @@ import { Router, Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import { tatumWebhookHandler } from '../../blockchain/webhooks/TatumWebhookHandler.ts';
 import { logger } from '../../utils/logger.ts';
+import { cleanEnv } from '../../utils/envUtils.ts';
 
 const router = Router();
 
 // Retrieve Tatum webhook secret from environment (or default to fallback in non-production)
-const WEBHOOK_SECRET = process.env.TATUM_WEBHOOK_SECRET || '';
+const WEBHOOK_SECRET = cleanEnv(process.env.TATUM_WEBHOOK_SECRET);
 
 /**
  * Middleware to strictly verify Tatum webhook signatures and timestamps to prevent replay/forgery attacks.
@@ -37,9 +38,9 @@ function verifyWebhookSignature(req: Request, res: Response, next: NextFunction)
     }
   }
 
-  const isProduction = process.env.NODE_ENV === 'production';
-  const allowUnsigned = process.env.ALLOW_UNSIGNED_WEBHOOKS === 'true';
-  const requireSignature = process.env.REQUIRE_WEBHOOK_SIGNATURE === 'true';
+  const isProduction = cleanEnv(process.env.NODE_ENV) === 'production';
+  const allowUnsigned = cleanEnv(process.env.ALLOW_UNSIGNED_WEBHOOKS) === 'true';
+  const requireSignature = cleanEnv(process.env.REQUIRE_WEBHOOK_SIGNATURE) === 'true';
 
   // 2. Signature verification
   if (signature) {

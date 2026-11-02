@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { Check, Copy, History, Wallet } from 'lucide-react';
+import { Check, Copy, History, Wallet, AlertTriangle, X, Loader2 } from 'lucide-react';
 import { useTheme } from '../../../hooks/useTheme.ts';
 import { useAuth } from '../../../hooks/useAuth.ts';
 import { DashboardLayout } from '../Layout/DashboardLayout.tsx';
@@ -13,6 +13,7 @@ import { Button } from '../../ui/Buttons/index.tsx';
 import { WithdrawalSuccessModal } from './WithdrawalSuccessModal.tsx';
 import { getApiUrl } from '../../../services/apiConfig.ts';
 import { formatDateTime } from '../../../utils/dateFormatter.ts';
+import { api } from '../../../services/api.ts';
 
 const formatNetworkLabel = (rawNetwork?: string): string => {
   if (!rawNetwork) return 'USDT BEP20';
@@ -33,7 +34,7 @@ export const WithdrawalView: React.FC<WithdrawalViewProps> = ({
   onBack,
 }) => {
   const { t } = useTheme();
-  const { token } = useAuth();
+  const { token, syncProfile } = useAuth();
 
   const [withdrawNetwork, setWithdrawNetwork] = useState('USDT_BEP20');
   const [selectedWithdrawAddress, setSelectedWithdrawAddress] = useState('');
@@ -50,6 +51,9 @@ export const WithdrawalView: React.FC<WithdrawalViewProps> = ({
 
   const [submittedWithdrawalAmount, setSubmittedWithdrawalAmount] = useState<string | null>(null);
   const [showWithdrawalModal, setShowWithdrawalModal] = useState(false);
+
+  const [cancellingItem, setCancellingItem] = useState<any | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
 
   const fetchWithdrawalAddresses = async () => {
     if (!token) return;
@@ -133,6 +137,30 @@ export const WithdrawalView: React.FC<WithdrawalViewProps> = ({
     showToast('Transaction Hash copied to clipboard!');
   };
 
+  const handleConfirmCancel = async () => {
+    if (!cancellingItem) return;
+    setIsCancelling(true);
+    try {
+      const withdrawalId = cancellingItem.id || cancellingItem.reference;
+      const res = await api.cancelWithdrawal(withdrawalId, token || undefined);
+      if (res.success) {
+        showToast(`Withdrawal of ${parseFloat(cancellingItem.amount).toFixed(2)} USDT has been cancelled. Funds refunded to available balance.`);
+        setCancellingItem(null);
+        await Promise.all([
+          fetchWithdrawalsHistory(),
+          syncProfile(),
+        ]);
+      } else {
+        throw new Error(res.error?.message || 'Failed to cancel withdrawal');
+      }
+    } catch (err: any) {
+      console.error('Error cancelling withdrawal:', err);
+      showToast(err.message || 'Error cancelling withdrawal request.');
+    } finally {
+      setIsCancelling(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedWithdrawAddress) {
@@ -179,7 +207,10 @@ export const WithdrawalView: React.FC<WithdrawalViewProps> = ({
       setEmailOtp('');
       setGoogleAuth2fa('');
       setDebugOtp(null);
-      fetchWithdrawalsHistory();
+      await Promise.all([
+        fetchWithdrawalsHistory(),
+        syncProfile(),
+      ]);
     } catch (err: any) {
       showToast(err.message || 'An error occurred during withdrawal submission.');
     }
@@ -335,44 +366,63 @@ export const WithdrawalView: React.FC<WithdrawalViewProps> = ({
                     <span className="font-bold text-amber-500 dark:text-amber-400">{formatNetworkLabel(item.network)}</span>
                     <span className="font-mono text-amber-500 dark:text-amber-400 font-bold">{parseFloat(item.amount).toFixed(2)} USDT</span>
                   </div>
-                  <div className="flex justify-between text-gray-500 dark:text-gray-400 text-[10px]">
+                  <div className="flex justify-between items-center text-gray-500 dark:text-gray-400 text-[10px]">
                     <span title={`System Time: ${formattedTime.utcFull} (${formattedTime.timeZoneAbbr})`}>
                       {formattedTime.localDate}
                     </span>
-                    <span className={`px-1.5 py-0.5 rounded font-bold text-[9px] ${
-                      item.status === 'PENDING'
-                        ? 'bg-amber-500/10 text-amber-500 dark:text-amber-400'
-                        : item.status === 'PROCESSING'
-                        ? 'bg-blue-500/10 text-blue-500 dark:text-blue-400'
-                        : item.status === 'COMPLETED'
-                        ? 'bg-emerald-500/10 text-emerald-500 dark:text-emerald-400'
-                        : 'bg-rose-500/10 text-rose-500 dark:text-rose-400'
-                    }`}>
-                      {item.status === 'PENDING'
-                        ? 'Waiting for Approval'
-                        : item.status === 'PROCESSING'
-                        ? 'Sending Funds'
-                        : item.status === 'COMPLETED'
-                        ? 'Withdrawal Successful'
-                        : item.status === 'FAILED'
-                        ? 'Withdrawal Failed'
-                        : item.status}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className={`px-1.5 py-0.5 rounded font-bold text-[9px] ${
+                        item.status === 'PENDING'
+                          ? 'bg-amber-500/10 text-amber-500 dark:text-amber-400'
+                          : item.status === 'PROCESSING'
+                          ? 'bg-blue-500/10 text-blue-500 dark:text-blue-400'
+                          : item.status === 'COMPLETED'
+                          ? 'bg-emerald-500/10 text-emerald-500 dark:text-emerald-400'
+                          : item.status === 'CANCELLED'
+                          ? 'bg-gray-500/10 text-gray-400'
+                          : 'bg-rose-500/10 text-rose-500 dark:text-rose-400'
+                      }`}>
+                        {item.status === 'PENDING'
+                          ? 'Waiting for Approval'
+                          : item.status === 'PROCESSING'
+                          ? 'Sending Funds'
+                          : item.status === 'COMPLETED'
+                          ? 'Withdrawal Successful'
+                          : item.status === 'CANCELLED'
+                          ? 'Cancelled'
+                          : item.status === 'FAILED'
+                          ? 'Withdrawal Failed'
+                          : item.status}
+                      </span>
+                      {item.status === 'PENDING' && (
+                        <button
+                          type="button"
+                          onClick={() => setCancellingItem(item)}
+                          className="px-2 py-0.5 rounded text-[9px] font-bold text-rose-500 hover:text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 active:scale-95 transition-all cursor-pointer flex items-center gap-1"
+                          title="Cancel withdrawal and refund funds immediately"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className={`flex justify-between items-center text-[10px] border-t ${t.sep} pt-2 font-mono text-gray-500 dark:text-gray-400`}>
-                    <span className="font-semibold text-gray-600 dark:text-gray-300">TX: {item.reference}</span>
+                  <div className={`flex justify-between items-center gap-2 text-[10px] border-t ${t.sep} pt-2 font-mono text-gray-500 dark:text-gray-400`}>
+                    <span className="font-semibold text-gray-700 dark:text-gray-300 truncate">TX: {item.reference}</span>
                     {item.txHash ? (
                       <button
                         type="button"
                         onClick={() => handleCopyTxHash(item.txHash)}
-                        className="hover:text-amber-500 dark:hover:text-amber-400 flex items-center gap-1 transition-colors cursor-pointer"
+                        className="hover:text-amber-500 dark:hover:text-amber-400 flex items-center gap-1 transition-colors cursor-pointer shrink-0 font-medium text-gray-700 dark:text-gray-300"
                         title="Click to copy Hash"
                       >
                         <span>{item.txHash.slice(0, 8)}...{item.txHash.slice(-6)}</span>
                         <Copy className="w-3.5 h-3.5" />
                       </button>
                     ) : (
-                      <span className="italic text-gray-400 dark:text-gray-600">Pending Blockchain Execution</span>
+                      <span className="italic font-semibold text-amber-600 dark:text-amber-300 flex items-center gap-1.5 shrink-0 select-none">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 dark:bg-amber-400 animate-pulse shrink-0" />
+                        Pending Blockchain Execution
+                      </span>
                     )}
                   </div>
                 </div>
@@ -394,6 +444,87 @@ export const WithdrawalView: React.FC<WithdrawalViewProps> = ({
         currency="USDT"
         onClose={() => setShowWithdrawalModal(false)}
       />
+
+      {/* User Cancellation Confirmation Modal */}
+      {cancellingItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+          <div className={`w-full max-w-md rounded-3xl ${t.card} border ${t.sep} p-6 shadow-2xl space-y-5 animate-scale-in`}>
+            <div className="flex items-start justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-500">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className={`text-base font-bold ${t.text}`}>Cancel Withdrawal</h3>
+                  <p className={`text-xs ${t.textMuted}`}>Confirm withdrawal cancellation & refund</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => !isCancelling && setCancellingItem(null)}
+                disabled={isCancelling}
+                className="p-1.5 rounded-xl hover:bg-white/10 text-gray-400 hover:text-gray-200 transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className={`p-4 rounded-2xl ${t.cardInner} border ${t.sep} space-y-2.5 text-xs font-mono`}>
+              <div className="flex justify-between items-center">
+                <span className={t.textMuted}>Reference:</span>
+                <span className={`font-bold ${t.text}`}>{cancellingItem.reference}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className={t.textMuted}>Amount:</span>
+                <span className="font-bold text-amber-500 dark:text-amber-400">{parseFloat(cancellingItem.amount).toFixed(2)} USDT</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className={t.textMuted}>Network:</span>
+                <span className={`font-bold ${t.text}`}>{formatNetworkLabel(cancellingItem.network)}</span>
+              </div>
+              <div className={`flex flex-col gap-1 pt-1.5 border-t ${t.sep}`}>
+                <span className={t.textMuted}>Destination Address:</span>
+                <span className={`text-[11px] ${t.textSub} break-all select-all font-mono`}>
+                  {cancellingItem.walletAddress}
+                </span>
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-rose-500/10 border border-rose-500/20 rounded-2xl flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0 mt-0.5" />
+              <p className="text-xs text-rose-700 dark:text-rose-300/90 leading-relaxed">
+                Cancelling this request will immediately refund <span className="font-bold text-rose-800 dark:text-rose-200">{parseFloat(cancellingItem.amount).toFixed(2)} USDT</span> back to your available balance.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setCancellingItem(null)}
+                disabled={isCancelling}
+                className={`w-full py-2.5 px-4 rounded-2xl text-xs font-bold ${t.cardInner} hover:bg-white/10 ${t.text} border ${t.sep} transition-colors disabled:opacity-50 cursor-pointer`}
+              >
+                Keep Withdrawal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmCancel}
+                disabled={isCancelling}
+                className="w-full py-2.5 px-4 rounded-2xl text-xs font-bold text-white bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-500 hover:to-rose-600 disabled:opacity-50 transition-all shadow-lg shadow-rose-900/20 flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {isCancelling ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Cancelling...</span>
+                  </>
+                ) : (
+                  <span>Yes, Cancel</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </DashboardLayout>
   );
 };

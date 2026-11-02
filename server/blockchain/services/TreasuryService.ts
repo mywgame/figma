@@ -227,6 +227,7 @@ const INITIAL_TREASURY_WALLETS: Record<
 
 export class TreasuryService {
   private isValidated = false;
+  private static hotGasCache = new Map<string, { value: string; timestamp: number }>();
 
   constructor(private readonly provider = activeBlockchainProvider) {}
 
@@ -621,6 +622,7 @@ export class TreasuryService {
         network: depositAddresses.network,
         address: depositAddresses.address,
         onChainBalance: depositAddresses.onChainBalance,
+        nativeBalance: depositAddresses.nativeBalance,
         isActive: depositAddresses.isActive,
         createdAt: depositAddresses.createdAt,
         dsUserId: users.userId,
@@ -669,13 +671,22 @@ export class TreasuryService {
       } catch (err: any) {
         logger.warn(`[TreasuryService] Failed to fetch live balances for ${cleanNetwork}: ${err.message}`);
       }
+    }
 
-      try {
-        if (config.hotAddress) {
+    // Hot wallet native gas balance: always fetch live or from short 20s cache so gas balance is never missing
+    if (config.hotAddress) {
+      const now = Date.now();
+      const cached = TreasuryService.hotGasCache.get(cleanNetwork);
+      if (!options.syncOnChain && cached && now - cached.timestamp < 20000) {
+        liveHotNativeGas = cached.value;
+      } else {
+        try {
           liveHotNativeGas = await this.provider.getNativeBalance(cleanNetwork, config.hotAddress);
+          TreasuryService.hotGasCache.set(cleanNetwork, { value: liveHotNativeGas, timestamp: now });
+        } catch (err: any) {
+          logger.warn(`[TreasuryService] Failed to fetch hot wallet native gas balance: ${err.message}`);
+          liveHotNativeGas = cached?.value || '0.00000000';
         }
-      } catch (err: any) {
-        logger.warn(`[TreasuryService] Failed to fetch hot wallet native gas balance: ${err.message}`);
       }
     }
 
@@ -690,9 +701,16 @@ export class TreasuryService {
             batch.map(async (a) => {
               try {
                 const balStr = await this.provider.getNativeBalance(cleanNetwork, a.address);
-                return balStr || '0.00000000';
+                const val = balStr || '0.00000000';
+                if (val !== a.nativeBalance) {
+                  await db
+                    .update(depositAddresses)
+                    .set({ nativeBalance: val, updatedAt: new Date() })
+                    .where(eq(depositAddresses.id, a.id));
+                }
+                return val;
               } catch {
-                return '0.00000000';
+                return a.nativeBalance || '0.00000000';
               }
             })
           );
@@ -711,10 +729,16 @@ export class TreasuryService {
         logger.warn(`[TreasuryService] Failed to calculate total user gas: ${err.message}`);
       }
     } else {
-      addressesWithGas = addresses.map((addr) => ({
-        ...addr,
-        nativeGasBalance: '0.00000000',
-      }));
+      let sum = 0;
+      addressesWithGas = addresses.map((addr) => {
+        const gas = addr.nativeBalance || '0.00000000';
+        sum += parseFloat(gas);
+        return {
+          ...addr,
+          nativeGasBalance: gas,
+        };
+      });
+      totalUserGas = sum.toFixed(8);
     }
 
     return {

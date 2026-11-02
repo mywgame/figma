@@ -42,6 +42,13 @@ export const TreasuryOverviewCard: React.FC<TreasuryOverviewCardProps> = ({
   const nativeSymbol =
     selectedNetwork === 'USDT_BEP20' ? 'BNB' : selectedNetwork === 'USDT_POLYGON' ? 'POL' : 'TRX';
 
+  const formatGasBalance = (raw: string | number) => {
+    const num = typeof raw === 'number' ? raw : parseFloat(raw || '0');
+    if (isNaN(num) || num === 0) return '0.0000';
+    if (num < 0.0001) return num.toFixed(6);
+    return num.toFixed(4);
+  };
+
   const metrics = [
     {
       title: 'Hot Wallet Balance',
@@ -75,7 +82,7 @@ export const TreasuryOverviewCard: React.FC<TreasuryOverviewCardProps> = ({
     },
     {
       title: 'Hot Wallet Native Gas',
-      value: `${parseFloat(liveHotNativeGas).toFixed(4)} ${nativeSymbol}`,
+      value: `${formatGasBalance(liveHotNativeGas)} ${nativeSymbol}`,
       desc: 'Live hot wallet gas reserve',
       descColor: 'text-emerald-400',
       address: hotAddress,
@@ -83,7 +90,7 @@ export const TreasuryOverviewCard: React.FC<TreasuryOverviewCardProps> = ({
     },
     {
       title: 'Total User Gas Balance',
-      value: `${parseFloat(totalUserGas).toFixed(4)} ${nativeSymbol}`,
+      value: `${formatGasBalance(totalUserGas)} ${nativeSymbol}`,
       desc: 'Sum across deposit wallets',
       descColor: 'text-purple-400',
     },

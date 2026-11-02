@@ -26,7 +26,7 @@ import { addressService } from '../blockchain/services/AddressService.ts';
 import { SecurityLogger } from '../utils/securityLogger.ts';
 import { db } from '../../src/db/index.ts';
 import { users, wallets, deposits, withdrawals, supportTickets, activityLogs, vipStatus, sessions, referralRelationships } from '../../src/db/schema.ts';
-import { eq, like, ilike, or, and, desc, asc, sql } from 'drizzle-orm';
+import { eq, like, ilike, or, and, desc, asc, sql, inArray } from 'drizzle-orm';
 
 /**
  * BUSINESS RULE — Single Source of Truth:
@@ -143,24 +143,112 @@ export class AdminService {
       .limit(options.limit)
       .offset(options.offset);
 
+    if (results.length === 0) {
+      return {
+        users: [],
+        pagination: {
+          total: totalCount,
+          page: Math.floor(options.offset / options.limit) + 1,
+          limit: options.limit,
+        },
+      };
+    }
+
+    const userIds = results.map(r => r.user.id);
+
+    // 1. Batch fetch total deposits for all users in the page in a single GROUP BY query
+    const depositSums = await db
+      .select({
+        userId: deposits.userId,
+        total: sql<string>`COALESCE(SUM(${deposits.amount}), 0)`,
+      })
+      .from(deposits)
+      .where(inArray(deposits.userId, userIds))
+      .groupBy(deposits.userId);
+    const depositMap = new Map<string, string>(depositSums.map(d => [d.userId, d.total]));
+
+    // 2. Batch fetch all referral relationships to compute 4-level team tree in memory (0 network latency)
+    const allRels = await db
+      .select({
+        parentId: referralRelationships.parentId,
+        childId: referralRelationships.childId,
+        level: referralRelationships.referralLevel,
+      })
+      .from(referralRelationships);
+
+    const childrenMap = new Map<string, string[]>();
+    const childToParentMap = new Map<string, string>();
+    for (const r of allRels) {
+      if (r.parentId) {
+        if (!childrenMap.has(r.parentId)) childrenMap.set(r.parentId, []);
+        childrenMap.get(r.parentId)!.push(r.childId);
+      }
+      if (r.childId && r.parentId && r.level === 1) {
+        childToParentMap.set(r.childId, r.parentId);
+      }
+    }
+
+    // 3. Batch fetch direct sponsor/parent user objects in 1 single query
+    const parentIdSet = new Set<string>();
+    for (const r of results) {
+      if (r.user.parentReferralId) {
+        parentIdSet.add(r.user.parentReferralId);
+      } else {
+        const p = childToParentMap.get(r.user.id);
+        if (p) parentIdSet.add(p);
+      }
+    }
+
+    const parentIds = Array.from(parentIdSet).filter(Boolean);
+    let parentMap = new Map<string, { uid: string; userId: string; name: string | null; username: string | null; email: string }>();
+    if (parentIds.length > 0) {
+      const parentUsers = await db
+        .select({
+          id: users.id,
+          uid: users.uid,
+          userId: users.userId,
+          name: users.name,
+          username: users.username,
+          email: users.email,
+        })
+        .from(users)
+        .where(inArray(users.id, parentIds));
+      parentMap = new Map(parentUsers.map(p => [p.id, p]));
+    }
+
+    // 4. In-memory lightning-fast assembly (0 ms)
     const mappedUsers = [];
     for (const r of results) {
       const u = r.user;
       const wallet = r.wallet;
       const vip = r.vip;
 
-      const descendants = await referralService.getDownlineDescendants(u.id);
-      const levelA = descendants.filter(d => d.referralLevel === 1).length;
-      const levelB = descendants.filter(d => d.referralLevel === 2).length;
-      const levelC = descendants.filter(d => d.referralLevel === 3).length;
-      const levelD = descendants.filter(d => d.referralLevel === 4).length;
-      const teamSize = descendants.length;
+      // In-memory 4-level team calculation (instantaneous)
+      const l1 = childrenMap.get(u.id) || [];
+      const l2: string[] = [];
+      for (const c1 of l1) {
+        const ch = childrenMap.get(c1);
+        if (ch) l2.push(...ch);
+      }
+      const l3: string[] = [];
+      for (const c2 of l2) {
+        const ch = childrenMap.get(c2);
+        if (ch) l3.push(...ch);
+      }
+      const l4: string[] = [];
+      for (const c3 of l3) {
+        const ch = childrenMap.get(c3);
+        if (ch) l4.push(...ch);
+      }
 
-      const totalDepRes = await db
-        .select({ total: sql<string>`COALESCE(SUM(${deposits.amount}), 0)` })
-        .from(deposits)
-        .where(eq(deposits.userId, u.id));
-      const totalDeposits = parseFloat(totalDepRes[0]?.total || '0').toFixed(2);
+      const levelA = l1.length;
+      const levelB = l2.length;
+      const levelC = l3.length;
+      const levelD = l4.length;
+      const teamSize = levelA + levelB + levelC + levelD;
+
+      const totalDepRaw = depositMap.get(u.id) || '0';
+      const totalDeposits = parseFloat(totalDepRaw).toFixed(2);
 
       const totalEarningsVal = wallet
         ? parseFloat(wallet.totalEarned || '0') ||
@@ -170,32 +258,17 @@ export class AdminService {
            parseFloat(wallet.incentiveIncome || '0'))
         : 0;
 
-      // Resolve direct parent (sponsor) info
-      let parentObj: { id?: string; userId?: string; name?: string; email?: string } | null = null;
-      if (u.parentReferralId) {
-        const parentUser = await userRepository.findById(u.parentReferralId);
-        if (parentUser) {
-          parentObj = {
+      // Resolve direct parent (sponsor) info from preloaded map
+      const pId = u.parentReferralId || childToParentMap.get(u.id);
+      const parentUser = pId ? parentMap.get(pId) : null;
+      const parentObj: { id?: string; userId?: string; name?: string; email?: string } | null = parentUser
+        ? {
             id: parentUser.uid,
             userId: parentUser.userId,
             name: parentUser.name || parentUser.username || parentUser.userId,
             email: parentUser.email,
-          };
-        }
-      } else {
-        const parentRel = await referralRepository.findRelationshipByChildId(u.id);
-        if (parentRel && parentRel.parentId) {
-          const parentUser = await userRepository.findById(parentRel.parentId);
-          if (parentUser) {
-            parentObj = {
-              id: parentUser.uid,
-              userId: parentUser.userId,
-              name: parentUser.name || parentUser.username || parentUser.userId,
-              email: parentUser.email,
-            };
           }
-        }
-      }
+        : null;
 
       mappedUsers.push({
         id: u.uid, // mapped to uid so frontend actions target uid
@@ -834,8 +907,12 @@ export class AdminService {
           ? 'Approved'
           : w.status === 'PENDING'
           ? 'Pending'
+          : (w.status === 'CANCELLED' || w.adminApprovalStatus === 'CANCELLED' || Boolean(w.adminNotes?.toLowerCase().includes('cancelled by user')))
+          ? 'Cancelled'
           : 'Rejected',
         rawStatus: w.status,
+        adminApprovalStatus: w.adminApprovalStatus,
+        adminNotes: w.adminNotes,
       });
     }
     return result;

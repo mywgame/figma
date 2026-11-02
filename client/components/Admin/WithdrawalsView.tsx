@@ -16,6 +16,7 @@ import {
   Eye,
   User,
   Clock,
+  Ban,
 } from 'lucide-react';
 import { Card, Badge, Button } from '../ui/index.ts';
 import { ThemeTokens } from '../ui/themeTokens.ts';
@@ -32,7 +33,7 @@ interface WithdrawalsViewProps {
 
 export const WithdrawalsView: React.FC<WithdrawalsViewProps> = ({ t, isDark }) => {
   const [withdrawals, setWithdrawals] = useState<AdminWithdrawal[]>([]);
-  const [filter, setFilter] = useState<'All' | 'Pending' | 'Approved' | 'Rejected'>('All');
+  const [filter, setFilter] = useState<'All' | 'Pending' | 'Approved' | 'Rejected' | 'Cancelled'>('All');
   const [search, setSearch] = useState('');
   const [copiedWallet, setCopiedWallet] = useState<string | null>(null);
   const [copiedTx, setCopiedTx] = useState<string | null>(null);
@@ -179,14 +180,15 @@ export const WithdrawalsView: React.FC<WithdrawalsViewProps> = ({ t, isDark }) =
       </div>
 
       {/* Quick Stats Grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {[
-          { l: 'Total Outbound Requests', v: withdrawals.length, c: 'text-blue-500' },
-          { l: 'Authorized Disbursements', v: withdrawals.filter(w => w.status === 'Approved').length, c: 'text-emerald-500' },
+          { l: 'Total Outbound', v: withdrawals.length, c: 'text-blue-500' },
+          { l: 'Authorized', v: withdrawals.filter(w => w.status === 'Approved').length, c: 'text-emerald-500' },
           { l: 'Pending Approval', v: withdrawals.filter(w => w.status === 'Pending').length, c: 'text-amber-500' },
-          { l: 'Rejected Transactions', v: withdrawals.filter(w => w.status === 'Rejected').length, c: 'text-rose-500' },
+          { l: 'Rejected', v: withdrawals.filter(w => w.status === 'Rejected').length, c: 'text-rose-500' },
+          { l: 'Cancelled by User', v: withdrawals.filter(w => w.status === 'Cancelled').length, c: 'text-slate-400' },
         ].map((stat) => (
-          <Card key={stat.l} className="p-4 flex flex-col justify-between min-h-[90px]">
+          <Card key={stat.l} className="p-3.5 flex flex-col justify-between min-h-[85px]">
             <span className={`text-[10px] font-mono font-bold tracking-wider ${t.textMuted} uppercase`}>{stat.l}</span>
             <span className={`text-xl font-extrabold font-display leading-none mt-2 ${stat.c}`}>{stat.v}</span>
           </Card>
@@ -210,7 +212,7 @@ export const WithdrawalsView: React.FC<WithdrawalsViewProps> = ({ t, isDark }) =
 
           {/* Filtering tabs */}
           <div className="flex gap-2 w-full md:w-auto overflow-x-auto pb-1 md:pb-0">
-            {(['All', 'Pending', 'Approved', 'Rejected'] as const).map(tab => {
+            {(['All', 'Pending', 'Approved', 'Rejected', 'Cancelled'] as const).map(tab => {
               const active = filter === tab;
               return (
                 <button
@@ -337,93 +339,143 @@ export const WithdrawalsView: React.FC<WithdrawalsViewProps> = ({ t, isDark }) =
                       })()}
                     </td>
                     <td className="px-5 py-4">
-                      {wd.status === 'Rejected' || wd.status === 'REJECTED' ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
-                          <XCircle className="w-3.5 h-3.5" />
-                          <span>REJECTED</span>
-                        </span>
-                      ) : wd.txHash ? (
-                        <div className="flex flex-col items-start gap-1.5">
-                          <div className="flex items-center gap-2">
-                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                              wd.rawStatus === 'PROCESSING'
-                                ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20'
-                                : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
-                            }`}>
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>{wd.rawStatus === 'PROCESSING' ? 'Processing' : 'Completed'}</span>
-                            </span>
-                            {wd.rawStatus === 'PROCESSING' && (
-                              <button
-                                disabled={actionProcessing === wd.id}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  verifyWithdrawal(wd.id);
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-blue-500/10 hover:bg-blue-500 text-blue-500 hover:text-white border border-blue-500/20 hover:border-blue-500 shadow-sm transition-all duration-200 cursor-pointer disabled:opacity-50"
-                                title="Finalize Payout & Update Ledger"
+                      {(() => {
+                        const isCancelled =
+                          wd.status === 'Cancelled' ||
+                          wd.rawStatus === 'CANCELLED' ||
+                          wd.adminApprovalStatus === 'CANCELLED' ||
+                          Boolean(wd.adminNotes?.toLowerCase().includes('cancelled by user'));
+
+                        const isRejected =
+                          !isCancelled &&
+                          (wd.status === 'Rejected' ||
+                            wd.rawStatus === 'REJECTED' ||
+                            wd.adminApprovalStatus === 'REJECTED');
+
+                        if (isCancelled) {
+                          const cancelledBy = wd.adminNotes?.toLowerCase().includes('by admin')
+                            ? 'by admin'
+                            : 'by user';
+                          return (
+                            <div className="flex flex-col items-start gap-1">
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-500/10 text-slate-600 dark:text-slate-300 border border-slate-500/25">
+                                <Ban className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                                <span>CANCELLED</span>
+                              </span>
+                              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 pl-1 font-mono tracking-tight">
+                                {cancelledBy}
+                              </span>
+                            </div>
+                          );
+                        }
+
+                        if (isRejected) {
+                          const rejectedBy = wd.adminNotes?.toLowerCase().includes('by user')
+                            ? 'by user'
+                            : 'by admin';
+                          return (
+                            <div className="flex flex-col items-start gap-1">
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                                <XCircle className="w-3.5 h-3.5 text-rose-500" />
+                                <span>REJECTED</span>
+                              </span>
+                              <span className="text-[10px] font-semibold text-rose-500/80 dark:text-rose-400/80 pl-1 font-mono tracking-tight">
+                                {rejectedBy}
+                              </span>
+                            </div>
+                          );
+                        }
+
+                        if (wd.txHash) {
+                          return (
+                            <div className="flex flex-col items-start gap-1.5">
+                              <div className="flex items-center gap-2">
+                                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                  wd.rawStatus === 'PROCESSING'
+                                    ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20'
+                                    : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                                }`}>
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>{wd.rawStatus === 'PROCESSING' ? 'Processing' : 'Completed'}</span>
+                                </span>
+                                {wd.rawStatus === 'PROCESSING' && (
+                                  <button
+                                    disabled={actionProcessing === wd.id}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      verifyWithdrawal(wd.id);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-blue-500/10 hover:bg-blue-500 text-blue-500 hover:text-white border border-blue-500/20 hover:border-blue-500 shadow-sm transition-all duration-200 cursor-pointer disabled:opacity-50"
+                                    title="Finalize Payout & Update Ledger"
+                                  >
+                                    <span>Finalize</span>
+                                  </button>
+                                )}
+                              </div>
+                              <span className="text-[10px] font-semibold text-emerald-600/80 dark:text-emerald-400/80 pl-1 font-mono tracking-tight">
+                                by admin
+                              </span>
+                              <div
+                                className="flex items-center gap-1.5 font-mono text-[10px] text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-white/5 px-2 py-0.5 rounded border border-gray-200/60 dark:border-white/10"
+                                title={wd.txHash}
                               >
-                                <span>Finalize</span>
-                              </button>
+                                <span className="cursor-default select-all" title={wd.txHash}>
+                                  {formatTxHash(wd.txHash)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    copyTxHash(wd.txHash!);
+                                  }}
+                                  className="text-gray-400 hover:text-blue-500 transition-colors p-0.5 rounded cursor-pointer"
+                                  title="Copy full Txn Hash"
+                                >
+                                  {copiedTx === wd.txHash ? (
+                                    <Check className="w-3 h-3 text-emerald-500" />
+                                  ) : (
+                                    <Copy className="w-3 h-3" />
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                              <Clock className="w-3.5 h-3.5" />
+                              <span>Pending</span>
+                            </span>
+                            {wd.status === 'Pending' && (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  disabled={actionProcessing === wd.id}
+                                  onClick={() => setSelectedWithdrawalForApproval(wd)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 hover:bg-emerald-500 text-emerald-500 hover:text-white border border-emerald-500/20 hover:border-emerald-500 shadow-sm transition-all duration-200 cursor-pointer disabled:opacity-50"
+                                  title="Confirm Outbound Payout"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>Approve</span>
+                                </button>
+                                <button
+                                  disabled={actionProcessing === wd.id}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    rejectWithdrawal(wd.id);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-rose-500/10 hover:bg-rose-500 text-rose-400 hover:text-white border border-rose-500/20 hover:border-rose-500 shadow-sm transition-all duration-200 cursor-pointer disabled:opacity-50"
+                                  title="Decline Request"
+                                >
+                                  <XCircle className="w-3.5 h-3.5" />
+                                  <span>Reject</span>
+                                </button>
+                              </div>
                             )}
                           </div>
-                          <div
-                            className="flex items-center gap-1.5 font-mono text-[10px] text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-white/5 px-2 py-0.5 rounded border border-gray-200/60 dark:border-white/10"
-                            title={wd.txHash}
-                          >
-                            <span className="cursor-default select-all" title={wd.txHash}>
-                              {formatTxHash(wd.txHash)}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                copyTxHash(wd.txHash!);
-                              }}
-                              className="text-gray-400 hover:text-blue-500 transition-colors p-0.5 rounded cursor-pointer"
-                              title="Copy full Txn Hash"
-                            >
-                              {copiedTx === wd.txHash ? (
-                                <Check className="w-3 h-3 text-emerald-500" />
-                              ) : (
-                                <Copy className="w-3 h-3" />
-                              )}
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                            <Clock className="w-3.5 h-3.5" />
-                            <span>Pending</span>
-                          </span>
-                          {wd.status === 'Pending' && (
-                            <div className="flex items-center gap-1">
-                              <button
-                                disabled={actionProcessing === wd.id}
-                                onClick={() => setSelectedWithdrawalForApproval(wd)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 hover:bg-emerald-500 text-emerald-500 hover:text-white border border-emerald-500/20 hover:border-emerald-500 shadow-sm transition-all duration-200 cursor-pointer disabled:opacity-50"
-                                title="Confirm Outbound Payout"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                <span>Approve</span>
-                              </button>
-                              <button
-                                disabled={actionProcessing === wd.id}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  rejectWithdrawal(wd.id);
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-rose-500/10 hover:bg-rose-500 text-rose-400 hover:text-white border border-rose-500/20 hover:border-rose-500 shadow-sm transition-all duration-200 cursor-pointer disabled:opacity-50"
-                                title="Decline Request"
-                              >
-                                <XCircle className="w-3.5 h-3.5" />
-                                <span>Reject</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
+                        );
+                      })()}
                     </td>
                   </tr>
                 ))

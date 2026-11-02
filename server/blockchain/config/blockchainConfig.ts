@@ -6,6 +6,8 @@
 import * as dotenv from 'dotenv';
 dotenv.config();
 
+import { cleanEnv, cleanPrivateKey, cleanAddress } from '../../utils/envUtils.ts';
+
 export interface NetworkConfig {
   contractAddress: string;
   xpub: string;
@@ -15,12 +17,13 @@ export interface NetworkConfig {
   chainName: string;
   decimals: number;
   confirmationsRequired: number;
+  blockChunkSize?: number;
 }
 
 export type BlockchainEnvironment = 'production' | 'sandbox' | 'development';
 
-// Parse BLOCKCHAIN_ENV strictly as the single source of truth
-const rawEnv = process.env.BLOCKCHAIN_ENV?.trim().toLowerCase();
+// Parse BLOCKCHAIN_ENV strictly as the single source of truth, handling any outer quotes
+const rawEnv = cleanEnv(process.env.BLOCKCHAIN_ENV).toLowerCase();
 
 if (!rawEnv) {
   throw new Error(
@@ -50,8 +53,8 @@ if (rawEnv === 'production' || rawEnv === 'mainnet') {
 
 export { blockchainEnv };
 
-const apiKey = process.env.TATUM_API_KEY || '';
-const baseUrl = process.env.TATUM_BASE_URL || 'https://api.tatum.io';
+const apiKey = cleanEnv(process.env.TATUM_API_KEY) || '';
+const baseUrl = cleanEnv(process.env.TATUM_BASE_URL) || 'https://api.tatum.io';
 
 export const blockchainConfig = {
   env: blockchainEnv,
@@ -59,89 +62,101 @@ export const blockchainConfig = {
   apiKey: apiKey,
   isConfigured: !!apiKey,
   isTestnet: isTestnet,
-  monitoringIntervalMs: parseInt(process.env.MONITORING_INTERVAL_MS || (isTestnet ? '120000' : '300000'), 10),
-  blockChunkSize: parseInt(process.env.BLOCK_CHUNK_SIZE || (isTestnet ? '5' : '50'), 10),
-  initialReplayBlocks: parseInt(process.env.INITIAL_REPLAY_BLOCKS || '10', 10),
+  monitoringIntervalMs: parseInt(cleanEnv(process.env.MONITORING_INTERVAL_MS) || (isTestnet ? '120000' : '300000'), 10),
+  blockChunkSize: parseInt(cleanEnv(process.env.BLOCK_CHUNK_SIZE) || (isTestnet ? '5' : '50'), 10),
+  initialReplayBlocks: parseInt(cleanEnv(process.env.INITIAL_REPLAY_BLOCKS) || '10', 10),
 
   networks: {
     USDT_BEP20: {
-      contractAddress:
-        (isTestnet
-          ? (process.env.USDT_BEP20_TESTNET_CONTRACT || '0x01F9Bc7BaBaFDFA8713628994dAEd75b8D07bF3C')
-          : (process.env.USDT_BEP20_CONTRACT || process.env.USDT_CONTRACT || '0x55d398326f99059ff775485246999027b3197955')),
-      xpub: process.env.USDT_BEP20_XPUB || process.env.USDT_XPUB || '',
-      hotPrivateKey:
+      contractAddress: cleanAddress(
+        isTestnet
+          ? (cleanEnv(process.env.USDT_BEP20_TESTNET_CONTRACT) || '0x01F9Bc7BaBaFDFA8713628994dAEd75b8D07bF3C')
+          : (cleanEnv(process.env.USDT_BEP20_CONTRACT) || cleanEnv(process.env.USDT_CONTRACT) || '0x55d398326f99059ff775485246999027b3197955')
+      ),
+      xpub: cleanEnv(process.env.USDT_BEP20_XPUB) || cleanEnv(process.env.USDT_XPUB) || '',
+      hotPrivateKey: cleanPrivateKey(
         process.env.USDT_BEP20_HOT1_PRIVATE_KEY ||
         process.env.USDT_BEP20_HOT_PRIVATE_KEY ||
         process.env.HOT_WALLET_PRIVATE_KEY ||
-        '',
-      hotAddress:
+        ''
+      ),
+      hotAddress: cleanAddress(
         process.env.USDT_BEP20_HOT1_ADDRESS ||
         process.env.USDT_BEP20_HOT_ADDRESS ||
         process.env.HOT_WALLET_ADDRESS ||
-        '0x543fb86e08dd5C4128ca860966Ffb8f9F0E23c3F',
-      coldAddress:
+        '0x543fb86e08dd5C4128ca860966Ffb8f9F0E23c3F'
+      ),
+      coldAddress: cleanAddress(
         process.env.USDT_BEP20_COLD_ADDRESS ||
         process.env.USDT_BEP20_COLD1_ADDRESS ||
-        '0x75DbF92F40aC02Ad6a959211E2fC7aD413A87f8b',
+        '0x75DbF92F40aC02Ad6a959211E2fC7aD413A87f8b'
+      ),
       chainName: 'BSC',
-      decimals: parseInt(process.env.USDT_BEP20_DECIMALS || process.env.USDT_DECIMALS || '18', 10),
+      decimals: parseInt(cleanEnv(process.env.USDT_BEP20_DECIMALS) || cleanEnv(process.env.USDT_DECIMALS) || '18', 10),
       confirmationsRequired: parseInt(
-        process.env.USDT_BEP20_CONFIRMATIONS || (isTestnet ? '1' : '6'),
+        cleanEnv(process.env.USDT_BEP20_CONFIRMATIONS) || (isTestnet ? '1' : '6'),
         10
       ),
     } as NetworkConfig,
 
     USDT_POLYGON: {
-      contractAddress:
-        process.env.USDT_POLYGON_CONTRACT ||
+      contractAddress: cleanAddress(
+        cleanEnv(process.env.USDT_POLYGON_CONTRACT) ||
         (isTestnet
           ? '0x41e94eb019c0762f9bfcf9fb1e58725bfb01728b'
-          : '0xc2132d05d31c914a87c6611c10748aeb04b58e8f'),
-      xpub: process.env.USDT_POLYGON_XPUB || '',
-      hotPrivateKey:
+          : '0xc2132d05d31c914a87c6611c10748aeb04b58e8f')
+      ),
+      xpub: cleanEnv(process.env.USDT_POLYGON_XPUB) || '',
+      hotPrivateKey: cleanPrivateKey(
         process.env.USDT_POLYGON_HOT1_PRIVATE_KEY ||
         process.env.USDT_POLYGON_HOT_PRIVATE_KEY ||
-        '',
-      hotAddress:
+        ''
+      ),
+      hotAddress: cleanAddress(
         process.env.USDT_POLYGON_HOT1_ADDRESS ||
         process.env.USDT_POLYGON_HOT_ADDRESS ||
-        '0x79d73418F24804aaddF2AA6423567d814097d884',
-      coldAddress:
+        '0x79d73418F24804aaddF2AA6423567d814097d884'
+      ),
+      coldAddress: cleanAddress(
         process.env.USDT_POLYGON_COLD_ADDRESS ||
         process.env.USDT_POLYGON_COLD1_ADDRESS ||
-        '0x768432E5ab2EBA3fC549F36aed76Fc2c684F2D1d',
+        '0x768432E5ab2EBA3fC549F36aed76Fc2c684F2D1d'
+      ),
       chainName: 'POLYGON',
-      decimals: parseInt(process.env.USDT_POLYGON_DECIMALS || '6', 10),
+      decimals: parseInt(cleanEnv(process.env.USDT_POLYGON_DECIMALS) || '6', 10),
       confirmationsRequired: parseInt(
-        process.env.USDT_POLYGON_CONFIRMATIONS || (isTestnet ? '1' : '12'),
+        cleanEnv(process.env.USDT_POLYGON_CONFIRMATIONS) || (isTestnet ? '1' : '12'),
         10
       ),
     } as NetworkConfig,
 
     USDT_TRC20: {
-      contractAddress:
-        process.env.USDT_TRC20_CONTRACT ||
+      contractAddress: cleanAddress(
+        cleanEnv(process.env.USDT_TRC20_CONTRACT) ||
         (isTestnet
           ? 'TXYZdfUrW2Dx79gSStj7Q47S8oexuF3pC3'
-          : 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'),
-      xpub: process.env.USDT_TRC20_XPUB || '',
-      hotPrivateKey:
+          : 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t')
+      ),
+      xpub: cleanEnv(process.env.USDT_TRC20_XPUB) || '',
+      hotPrivateKey: cleanPrivateKey(
         process.env.USDT_TRC20_HOT1_PRIVATE_KEY ||
         process.env.USDT_TRC20_HOT_PRIVATE_KEY ||
-        '',
-      hotAddress:
+        ''
+      ),
+      hotAddress: cleanAddress(
         process.env.USDT_TRC20_HOT1_ADDRESS ||
         process.env.USDT_TRC20_HOT_ADDRESS ||
-        'TUhnNoVtAR4qJwFgzkRSGJPf6sxhXfQCBP',
-      coldAddress:
+        'TUhnNoVtAR4qJwFgzkRSGJPf6sxhXfQCBP'
+      ),
+      coldAddress: cleanAddress(
         process.env.USDT_TRC20_COLD_ADDRESS ||
         process.env.USDT_TRC20_COLD1_ADDRESS ||
-        'TVJg1SG998zcMj8XJx55gRtGmhTFGteLsM',
+        'TVJg1SG998zcMj8XJx55gRtGmhTFGteLsM'
+      ),
       chainName: 'TRON',
-      decimals: parseInt(process.env.USDT_TRC20_DECIMALS || '6', 10),
+      decimals: parseInt(cleanEnv(process.env.USDT_TRC20_DECIMALS) || '6', 10),
       confirmationsRequired: parseInt(
-        process.env.USDT_TRC20_CONFIRMATIONS || (isTestnet ? '1' : '19'),
+        cleanEnv(process.env.USDT_TRC20_CONFIRMATIONS) || (isTestnet ? '1' : '19'),
         10
       ),
     } as NetworkConfig,

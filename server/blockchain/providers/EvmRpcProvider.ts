@@ -10,6 +10,7 @@ import { rpcManager } from '../rpc/RpcManager.ts';
 import type { BlockchainProvider, BlockchainTransaction } from '../interfaces/BlockchainProvider.ts';
 import { normalizeAmount, denormalizeAmount } from '../utils/amountUtils.ts';
 import { normalizeEvmAddress } from '../utils/blockchainUtils.ts';
+import { cleanPrivateKey, cleanAddress } from '../../utils/envUtils.ts';
 
 const ERC20_ABI = [
   'function balanceOf(address owner) view returns (uint256)',
@@ -71,8 +72,8 @@ export class EvmRpcProvider implements BlockchainProvider {
    */
   async fundGas(network: string, toAddress: string, amount: string): Promise<string> {
     const netConfig = blockchainConfig.networks[network];
-    const hotPrivateKey = netConfig?.hotPrivateKey;
-    const normalizedTo = normalizeEvmAddress(toAddress);
+    const hotPrivateKey = cleanPrivateKey(netConfig?.hotPrivateKey);
+    const normalizedTo = normalizeEvmAddress(cleanAddress(toAddress));
 
     if (!hotPrivateKey) {
       throw new Error(
@@ -106,8 +107,8 @@ export class EvmRpcProvider implements BlockchainProvider {
     fromPrivateKey?: string
   ): Promise<string> {
     const netConfig = blockchainConfig.networks[network];
-    const signerKey = fromPrivateKey || netConfig?.hotPrivateKey;
-    const normalizedTo = normalizeEvmAddress(toAddress);
+    const signerKey = cleanPrivateKey(fromPrivateKey || netConfig?.hotPrivateKey);
+    const normalizedTo = normalizeEvmAddress(cleanAddress(toAddress));
 
     if (!signerKey) {
       throw new Error(

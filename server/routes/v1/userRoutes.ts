@@ -425,6 +425,17 @@ router.get(
 );
 
 /**
+ * @route POST /api/v1/users/withdrawals/:withdrawalId/cancel
+ * @desc Cancel pending withdrawal request and auto-refund funds
+ * @access Private
+ */
+router.post(
+  '/withdrawals/:withdrawalId/cancel',
+  requireAuth,
+  userController.cancelWithdrawal
+);
+
+/**
  * @route GET /api/v1/users/team/members
  * @desc Get list of own team members
  * @access Private

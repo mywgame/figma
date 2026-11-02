@@ -5,6 +5,7 @@
 
 import { ethers } from 'ethers';
 import { blockchainConfig } from '../config/blockchainConfig.ts';
+import { cleanEnv } from '../../utils/envUtils.ts';
 
 export interface RpcEndpoint {
   url: string;
@@ -40,12 +41,13 @@ export class RpcManager {
    * Prevents ethers v6 background eth_chainId auto-detection retries and warnings
    */
   public getProvider(network: string, rpcUrl: string): ethers.JsonRpcProvider {
-    let provider = this.providerCache.get(rpcUrl);
+    const cleanUrl = cleanEnv(rpcUrl);
+    let provider = this.providerCache.get(cleanUrl);
     if (!provider) {
       const chainId = this.getChainId(network);
       const networkObj = ethers.Network.from(chainId);
-      provider = new ethers.JsonRpcProvider(rpcUrl, networkObj, { staticNetwork: networkObj });
-      this.providerCache.set(rpcUrl, provider);
+      provider = new ethers.JsonRpcProvider(cleanUrl, networkObj, { staticNetwork: networkObj });
+      this.providerCache.set(cleanUrl, provider);
     }
     return provider;
   }
@@ -54,8 +56,8 @@ export class RpcManager {
     const isTestnet = blockchainConfig.isTestnet;
 
     // BSC endpoints
-    const bscEnvPrimary = process.env.BSC_RPC_URL;
-    const bscEnvSecondary = process.env.BSC_RPC_URL_FALLBACK;
+    const bscEnvPrimary = cleanEnv(process.env.BSC_RPC_URL);
+    const bscEnvSecondary = cleanEnv(process.env.BSC_RPC_URL_FALLBACK);
 
     const defaultBsc = isTestnet
       ? [
@@ -78,13 +80,13 @@ export class RpcManager {
     ];
 
     this.endpoints['USDT_BEP20'] = Array.from(new Set(bscUrls)).map((url, i) => ({
-      url,
+      url: cleanEnv(url),
       weight: 100 - i * 10,
     }));
 
     // Polygon endpoints
-    const polygonEnvPrimary = process.env.POLYGON_RPC_URL;
-    const polygonEnvSecondary = process.env.POLYGON_RPC_URL_FALLBACK;
+    const polygonEnvPrimary = cleanEnv(process.env.POLYGON_RPC_URL);
+    const polygonEnvSecondary = cleanEnv(process.env.POLYGON_RPC_URL_FALLBACK);
 
     const defaultPolygon = isTestnet
       ? [
@@ -105,13 +107,13 @@ export class RpcManager {
     ];
 
     this.endpoints['USDT_POLYGON'] = Array.from(new Set(polygonUrls)).map((url, i) => ({
-      url,
+      url: cleanEnv(url),
       weight: 100 - i * 10,
     }));
 
     // Tron endpoints
-    const tronEnvPrimary = process.env.TRON_RPC_URL;
-    const tronEnvSecondary = process.env.TRON_RPC_URL_FALLBACK;
+    const tronEnvPrimary = cleanEnv(process.env.TRON_RPC_URL);
+    const tronEnvSecondary = cleanEnv(process.env.TRON_RPC_URL_FALLBACK);
 
     const defaultTron = isTestnet
       ? [
@@ -130,7 +132,7 @@ export class RpcManager {
     ];
 
     this.endpoints['USDT_TRC20'] = Array.from(new Set(tronUrls)).map((url, i) => ({
-      url,
+      url: cleanEnv(url),
       weight: 100 - i * 10,
     }));
   }

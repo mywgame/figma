@@ -393,7 +393,10 @@ export const DepositView: React.FC<DepositViewProps> = ({
                           <Copy className="w-3.5 h-3.5" />
                         </button>
                       ) : (
-                        <span className="text-gray-400 dark:text-gray-600">Pending Tx</span>
+                        <span className="italic font-semibold text-cyan-600 dark:text-cyan-300 flex items-center gap-1.5 shrink-0 select-none">
+                          <span className="w-1.5 h-1.5 rounded-full bg-cyan-500 dark:bg-cyan-400 animate-pulse shrink-0" />
+                          Pending Tx
+                        </span>
                       )}
                     </div>
                   </div>

@@ -38,6 +38,24 @@ export class WithdrawalRepository {
   }
 
   /**
+   * Find a withdrawal by either its unique UUID or its human-readable reference
+   */
+  async findByIdOrReference(idOrRef: string) {
+    if (!idOrRef) return null;
+    const clean = idOrRef.trim();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clean);
+    if (isUuid) {
+      try {
+        const byId = await this.findById(clean);
+        if (byId) return byId;
+      } catch {
+        // Fall back to checking reference
+      }
+    }
+    return this.findByReference(clean);
+  }
+
+  /**
    * Get withdrawals for a specific user with pagination and optional status filter
    */
   async findByUserId(

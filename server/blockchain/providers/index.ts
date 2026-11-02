@@ -6,8 +6,9 @@
 import type { BlockchainProvider } from '../interfaces/BlockchainProvider.ts';
 import { RpcProvider } from './RpcProvider.ts';
 import { TatumProvider } from './TatumProvider.ts';
+import { cleanEnv } from '../../utils/envUtils.ts';
 
-const selectedProviderName = (process.env.BLOCKCHAIN_PROVIDER || 'rpc').trim().toLowerCase();
+const selectedProviderName = (cleanEnv(process.env.BLOCKCHAIN_PROVIDER) || 'rpc').toLowerCase();
 
 export const activeBlockchainProvider: BlockchainProvider =
   selectedProviderName === 'tatum' ? new TatumProvider() : new RpcProvider();

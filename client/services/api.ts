@@ -40,7 +40,27 @@ class ApiService {
         headers,
       });
 
-      const data: ApiResponse<T> = await response.json();
+      const contentType = response.headers.get('content-type') || '';
+      let data: ApiResponse<T>;
+
+      if (contentType.includes('application/json')) {
+        data = await response.json();
+      } else {
+        const text = await response.text();
+        if (!response.ok) {
+          throw new Error(
+            response.status === 404
+              ? `Endpoint not found (${response.status})`
+              : `Server error (${response.status}): ${text.slice(0, 120)}`
+          );
+        }
+        try {
+          data = JSON.parse(text);
+        } catch {
+          throw new Error(`Unexpected non-JSON response from server (${response.status})`);
+        }
+      }
+
       if (!response.ok) {
         if (response.status === 401) {
           localStorage.removeItem('metafirm_token');
@@ -292,6 +312,26 @@ class ApiService {
     if (params?.offset) query.append('offset', params.offset.toString());
     if (params?.status) query.append('status', params.status);
     return this.get<any>(`/users/deposits?${query.toString()}`);
+  }
+
+  /**
+   * Users: Retrieve user withdrawal history
+   */
+  async getUserWithdrawals(params?: { limit?: number; offset?: number; status?: string }): Promise<ApiResponse<any>> {
+    const query = new URLSearchParams();
+    if (params?.limit) query.append('limit', params.limit.toString());
+    if (params?.offset) query.append('offset', params.offset.toString());
+    if (params?.status) query.append('status', params.status);
+    const queryString = query.toString();
+    return this.get<any>(`/users/withdrawals${queryString ? `?${queryString}` : ''}`);
+  }
+
+  /**
+   * Users: Cancel pending withdrawal request and auto-refund funds
+   */
+  async cancelWithdrawal(withdrawalId: string, customToken?: string): Promise<ApiResponse<any>> {
+    const headers = customToken ? { Authorization: `Bearer ${customToken}` } : undefined;
+    return this.post<any>(`/users/withdrawals/${withdrawalId}/cancel`, {}, headers);
   }
 
   /**

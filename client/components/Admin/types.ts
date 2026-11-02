@@ -73,8 +73,10 @@ export interface AdminWithdrawal {
   wallet: string;
   txHash?: string | null;
   date: string;
-  status: 'Pending' | 'Approved' | 'Rejected';
+  status: 'Pending' | 'Approved' | 'Rejected' | 'Cancelled';
   rawStatus?: string;
+  adminApprovalStatus?: string;
+  adminNotes?: string | null;
 }
 
 export interface AdminTicket {

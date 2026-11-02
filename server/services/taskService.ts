@@ -12,9 +12,11 @@ import { transactionRepository } from '../repositories/transactionRepository.ts'
 import { auditRepository } from '../repositories/auditRepository.ts';
 import { incomeService } from './incomeService.ts';
 import { settingsRepository } from '../repositories/settingsRepository.ts';
+import { cleanEnv } from '../utils/envUtils.ts';
 
-export const TASK_REWARDS_LAUNCH_DATE = process.env.TASK_REWARDS_LAUNCH_DATE
-  ? new Date(process.env.TASK_REWARDS_LAUNCH_DATE)
+const rawLaunchDate = cleanEnv(process.env.TASK_REWARDS_LAUNCH_DATE);
+export const TASK_REWARDS_LAUNCH_DATE = rawLaunchDate
+  ? new Date(rawLaunchDate)
   : new Date('2026-08-12T00:00:00.000Z');
 
 export interface ReferralChildDetailDTO {

@@ -1075,6 +1075,34 @@ export class UserController {
   }
 
   /**
+   * Cancel a pending withdrawal request and auto-refund funds immediately
+   */
+  async cancelWithdrawal(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) {
+        throw new ApiError(401, 'Authentication credentials required', 'UNAUTHORIZED');
+      }
+      const { withdrawalId } = req.params;
+      if (!withdrawalId) {
+        throw new ApiError(400, 'Withdrawal ID parameter is required.', 'BAD_REQUEST');
+      }
+
+      const user = await userService.getUserProfile(req.user.uid);
+      const result = await withdrawalService.cancelWithdrawalByUser(withdrawalId, user.id);
+
+      return sendSuccess(res, result, 200);
+    } catch (error: any) {
+      if (error.message && error.message.includes('Unauthorized')) {
+        return next(new ApiError(403, error.message, 'FORBIDDEN'));
+      }
+      if (error.message && (error.message.includes('not found') || error.message.includes('Cannot cancel'))) {
+        return next(new ApiError(400, error.message, 'BAD_REQUEST'));
+      }
+      next(error);
+    }
+  }
+
+  /**
    * Generate or retrieve a permanent deposit address for a selected network
    */
   async generateDepositAddress(req: AuthRequest, res: Response, next: NextFunction) {

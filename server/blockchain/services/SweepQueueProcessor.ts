@@ -12,6 +12,7 @@ import { auditRepository } from '../../repositories/auditRepository.ts';
 import { treasuryService } from './TreasuryService.ts';
 import { sweepExecutionService } from './treasury/SweepExecutionService.ts';
 import { gasCalculator } from './GasCalculator.ts';
+import { cleanEnv } from '../../utils/envUtils.ts';
 
 // Legacy fallback dictionary for backwards compatibility
 export const MIN_GAS_REQUIRED: Record<string, string> = {
@@ -66,7 +67,7 @@ export class SweepQueueProcessor {
   /**
    * Start the background sweep queue worker (Automatic polling is disabled for scale-to-zero compute efficiency; manual admin execution mode active)
    */
-  public start(intervalMs: number = parseInt(process.env.SWEEP_INTERVAL_MS || '180000', 10)) {
+  public start(intervalMs: number = parseInt(cleanEnv(process.env.SWEEP_INTERVAL_MS) || '180000', 10)) {
     if (this.intervalId) {
       clearInterval(this.intervalId);
       this.intervalId = null;

@@ -15,7 +15,7 @@ import { sendSuccess } from '../utils/response.ts';
 import { ApiError } from '../middlewares/errorHandler.ts';
 import { treasuryService } from '../blockchain/services/TreasuryService.ts';
 import { db } from '../../src/db/index.ts';
-import { sweepQueue, treasuryWallets, users } from '../../src/db/schema.ts';
+import { sweepQueue, treasuryWallets, users, depositAddresses } from '../../src/db/schema.ts';
 import { sweepQueueProcessor } from '../blockchain/services/SweepQueueProcessor.ts';
 import { gasCalculator } from '../blockchain/services/GasCalculator.ts';
 import { activeBlockchainProvider } from '../blockchain/providers/index.ts';
@@ -768,9 +768,11 @@ export class AdminController {
           userEmail: users.email,
           userName: users.name,
           dsUserId: users.userId,
+          storedNativeGas: depositAddresses.nativeBalance,
         })
         .from(sweepQueue)
-        .innerJoin(users, eq(sweepQueue.userId, users.id));
+        .innerJoin(users, eq(sweepQueue.userId, users.id))
+        .leftJoin(depositAddresses, eq(sweepQueue.depositAddress, depositAddresses.address));
 
       const conditions = [];
       if (network) {
@@ -788,11 +790,11 @@ export class AdminController {
       const syncOnChain = req.query.sync === 'true' || req.query.refresh === 'true';
 
       // Inject live native balance, required gas, and real on-chain confirmation
-      // progress for each item when explicit sync is requested, otherwise return cached/default values instantly.
+      // progress for each item when explicit sync is requested, otherwise return cached/stored values instantly.
       const itemsWithGas = syncOnChain
         ? await Promise.all(
             items.map(async (item) => {
-              let nativeGasBalance = '0.00000000';
+              let nativeGasBalance = item.storedNativeGas || '0.00000000';
               let requiredGas = '0.00000000';
               let confirmations = 0;
               const requiredConfirmations =
@@ -826,7 +828,7 @@ export class AdminController {
               blockchainConfig.networks[item.network]?.confirmationsRequired ?? (blockchainConfig.isTestnet ? 1 : 6);
             return {
               ...item,
-              nativeGasBalance: '0.00000000',
+              nativeGasBalance: item.storedNativeGas || '0.00000000',
               requiredGas: '0.00000000',
               confirmations: 0,
               requiredConfirmations,

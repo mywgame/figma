@@ -457,7 +457,95 @@ export class WithdrawalService {
 
     return updatedWithdrawal;
   }
+
+  /**
+   * Cancel and automatically refund a user's own pending withdrawal request.
+   */
+  async cancelWithdrawalByUser(withdrawalId: string, userId: string) {
+    const withdrawal = await withdrawalRepository.findByIdOrReference(withdrawalId);
+    if (!withdrawal) {
+      throw new Error(`Withdrawal request not found for ID: ${withdrawalId}`);
+    }
+
+    // Authorize that authenticated user owns this withdrawal request
+    if (withdrawal.userId !== userId) {
+      throw new Error('Unauthorized: You can only cancel your own withdrawal requests.');
+    }
+
+    // Ensure status is strictly PENDING
+    if (withdrawal.status !== 'PENDING') {
+      throw new Error(`Cannot cancel withdrawal. Current status is '${withdrawal.status}', but only 'PENDING' withdrawals can be cancelled.`);
+    }
+
+    const wallet = await walletRepository.findByUserId(userId);
+    if (!wallet) {
+      throw new Error(`Wallet not found for user ID: ${userId}`);
+    }
+
+    const timestamp = new Date().toISOString();
+    const amount = parseFloat(withdrawal.amount);
+
+    // 1. Mark withdrawal status as CANCELLED with adminApprovalStatus CANCELLED and explanatory note
+    const updatedWithdrawal = await withdrawalRepository.updateStatus(withdrawal.id, 'CANCELLED', {
+      adminApprovalStatus: 'CANCELLED',
+      adminNotes: `Cancelled by user at ${timestamp}. Funds automatically refunded.`,
+    });
+
+    // 2. Atomic refund: Decrement locked balance and increment available balance
+    await walletRepository.incrementBalances(wallet.id, {
+      lockedBalance: (-amount).toFixed(8),
+      availableBalance: amount.toFixed(8),
+    });
+
+    // 3. Update transaction ledger entry if present
+    try {
+      await transactionRepository.updateByReferenceId(withdrawal.reference || withdrawal.id, {
+        status: 'CANCELLED',
+        description: `Cancelled withdrawal of ${withdrawal.amount} USDT by user. Funds refunded to available balance.`,
+        createdAt: withdrawal.createdAt,
+      });
+    } catch (txErr: any) {
+      console.warn('[WithdrawalService] Non-fatal transaction update error on cancellation:', txErr.message);
+    }
+
+    // 4. Record audit log entry for WITHDRAWAL_CANCELLED
+    try {
+      await auditRepository.createAuditLog({
+        actorUid: userId,
+        userId,
+        action: 'WITHDRAWAL_CANCELLED',
+        resource: `withdrawals/${withdrawal.id}`,
+        newValue: JSON.stringify({
+          withdrawalId: withdrawal.id,
+          reference: withdrawal.reference,
+          amount: withdrawal.amount,
+          network: withdrawal.network,
+          destinationAddress: withdrawal.walletAddress,
+          refundedAmount: amount.toFixed(8),
+          cancelledAt: timestamp,
+        }),
+      });
+    } catch (auditErr: any) {
+      console.warn('[WithdrawalService] Non-fatal audit log error on cancellation:', auditErr.message);
+    }
+
+    // 5. Push structured notification to user informing of cancellation and refund
+    try {
+      await notificationService.createStructuredNotification(userId, {
+        title: 'Withdrawal Cancelled & Refunded',
+        description: `Your withdrawal request of ${withdrawal.amount} USDT (${withdrawal.reference}) was cancelled. ${amount.toFixed(2)} USDT has been refunded immediately to your available balance.`,
+        icon: 'CheckCircle2',
+        type: 'withdrawal',
+        priority: 'HIGH',
+      });
+    } catch (notifErr: any) {
+      console.warn('[WithdrawalService] Non-fatal notification error on cancellation:', notifErr.message);
+    }
+
+    return updatedWithdrawal;
+  }
 }
 
 export const withdrawalService = new WithdrawalService();
 export default withdrawalService;
+

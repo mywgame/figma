@@ -24,20 +24,29 @@ export class WalletSyncService {
       await Promise.all(
         batch.map(async (addr) => {
           try {
-            const liveBal = await this.provider.getBalance(cleanNetwork, addr.address);
+            const [liveBal, liveNative] = await Promise.all([
+              this.provider.getBalance(cleanNetwork, addr.address),
+              this.provider.getNativeBalance(cleanNetwork, addr.address).catch(() => '0.00000000'),
+            ]);
+            const updateFields: Record<string, any> = {};
             if (liveBal !== addr.onChainBalance) {
               addr.onChainBalance = liveBal;
+              updateFields.onChainBalance = liveBal;
+            }
+            if (liveNative && liveNative !== addr.nativeBalance) {
+              addr.nativeBalance = liveNative;
+              updateFields.nativeBalance = liveNative;
+            }
+            if (Object.keys(updateFields).length > 0) {
+              updateFields.updatedAt = new Date();
               await db
                 .update(depositAddresses)
-                .set({
-                  onChainBalance: liveBal,
-                  updatedAt: new Date(),
-                })
+                .set(updateFields)
                 .where(eq(depositAddresses.id, addr.id));
             }
           } catch (err: any) {
             logger.warn(
-              `[WalletSyncService] Failed to fetch live token balance for address ${addr.address} on ${cleanNetwork}: ${err.message}`
+              `[WalletSyncService] Failed to fetch live balance for address ${addr.address} on ${cleanNetwork}: ${err.message}`
             );
           }
         })
