@@ -26,7 +26,8 @@ import {
   RotateCcw,
   Vault,
   Share2,
-  UserCheck
+  UserCheck,
+  Rocket
 } from 'lucide-react';
 import { useTheme } from '../../hooks/useTheme.ts';
 
@@ -48,7 +49,8 @@ export type AdminTab =
   | 'settings'
   | 'trial_fund'
   | 'reset'
-  | 'treasury';
+  | 'treasury'
+  | 'booster';
 
 interface AdminSidebarProps {
   activeTab: AdminTab;
@@ -65,12 +67,12 @@ interface AdminSidebarProps {
 const ROLE_PERMISSIONS: Record<string, AdminTab[]> = {
   admin: [
     'dashboard', 'profile', 'users', 'referral', 'deposits', 'withdrawals', 'vip', 
-    'income', 'rewards', 'salary', 'support', 'announcements', 
+    'income', 'booster', 'rewards', 'salary', 'support', 'announcements', 
     'audit', 'security', 'settings', 'trial_fund', 'treasury'
   ],
   superadmin: [
     'dashboard', 'profile', 'users', 'referral', 'deposits', 'withdrawals', 'vip', 
-    'income', 'rewards', 'salary', 'support', 'announcements', 
+    'income', 'booster', 'rewards', 'salary', 'support', 'announcements', 
     'audit', 'security', 'settings', 'trial_fund', 'treasury', 'reset'
   ],
   operator: [
@@ -80,7 +82,7 @@ const ROLE_PERMISSIONS: Record<string, AdminTab[]> = {
     'dashboard', 'users', 'support', 'announcements'
   ],
   finance: [
-    'dashboard', 'deposits', 'withdrawals', 'income', 'rewards', 'salary', 'treasury'
+    'dashboard', 'deposits', 'withdrawals', 'income', 'booster', 'rewards', 'salary', 'treasury'
   ],
   auditor: [
     'dashboard', 'audit', 'security'
@@ -117,6 +119,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     { id: 'treasury', label: 'Treasury Vault', icon: Vault, color: 'text-amber-400' },
     { id: 'vip', label: 'VIP Management', icon: Award, color: 'text-purple-500' },
     { id: 'income', label: 'Team Commission Engine', icon: TrendingUp, color: 'text-blue-500' },
+    { id: 'booster', label: 'Booster Pool', icon: Rocket, color: 'text-cyan-400' },
     { id: 'rewards', label: 'Rewards Pool', icon: Gift, color: 'text-rose-500' },
     { id: 'salary', label: 'Corporate Salary', icon: Coins, color: 'text-indigo-500' },
     { id: 'trial_fund', label: 'Trial Fund', icon: Sparkles, color: 'text-amber-400' },

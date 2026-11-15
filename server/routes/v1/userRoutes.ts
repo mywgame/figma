@@ -457,4 +457,15 @@ router.get(
   userController.getAnnouncements
 );
 
+/**
+ * @route GET /api/v1/users/booster/status
+ * @desc Get authenticated user's 10-Day Booster Challenge status, pool metrics, and reward history
+ * @access Private
+ */
+router.get(
+  '/booster/status',
+  requireAuth,
+  userController.getBoosterStatus
+);
+
 export default router;

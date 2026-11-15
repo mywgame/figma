@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { ArrowDownToLine, ArrowUpFromLine, Coins, DollarSign } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, Coins, DollarSign, Rocket, ArrowUpRight } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { api } from '../../services/api.ts';
 import { DashboardData } from '../../types/index.ts';
@@ -36,7 +36,7 @@ const VIP_CONFIG: Record<string, { label: string; color: string; bg: string; ico
 interface DashboardHomeProps {
   dashboardData: DashboardData | null;
   onRefresh?: () => Promise<void>;
-  onQuickAction?: (actionType: 'deposit' | 'withdraw' | 'claim' | 'staking' | 'team' | 'invite' | 'task' | 'transactions') => void;
+  onQuickAction?: (actionType: 'deposit' | 'withdraw' | 'claim' | 'staking' | 'team' | 'invite' | 'task' | 'transactions' | 'booster') => void;
   onDailyClaimSuccess?: (info: { amount: number; streakDays: number }) => void;
 }
 
@@ -222,6 +222,31 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
 
         {/* 2.5 Promotional Offers Hero Carousel */}
         <PromoOfferSlider onQuickAction={onQuickAction} />
+
+        {/* 2.6 10-Day Booster Challenge Direct Entry */}
+        <div
+          id="booster-challenge-entry"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-cyan-500/20 bg-cyan-500/5 px-4 py-3.5"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <Rocket className="w-5 h-5 text-cyan-500 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-bold truncate">
+                10-Day Booster Challenge · Earn from the Booster Pool
+              </div>
+              <div className="text-[11px] opacity-75 truncate">
+                Activate your package and complete 2 qualifying Level-1 direct referrals within 10 days
+              </div>
+            </div>
+          </div>
+          <button
+            onClick={() => onQuickAction?.('booster')}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <span>Open Booster Challenge</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
 
         {/* 3. Income Overview Section */}
         <IncomeOverview

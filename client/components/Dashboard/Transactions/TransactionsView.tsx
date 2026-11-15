@@ -48,6 +48,8 @@ export const TransactionsView: React.FC = () => {
               mappedType = 'Trial Expiry';
             } else if (rawType.includes('ADJUST') || rawType.includes('REVERSAL') || rawDesc.includes('REVERSAL') || rawDesc.includes('ADJUSTMENT')) {
               mappedType = 'System Adjustment';
+            } else if (rawType.includes('BOOSTER')) {
+              mappedType = 'Booster Income';
             } else if (rawType.includes('CLAIM') || rawType.includes('YIELD')) {
               mappedType = 'Yield Claim';
             } else if (rawType.includes('REWARD')) {
@@ -123,7 +125,7 @@ export const TransactionsView: React.FC = () => {
     } else if (filterType === 'withdrawals') {
       tabMatch = tx.type === 'Withdrawal';
     } else if (filterType === 'claims') {
-      tabMatch = tx.type === 'Yield Claim' || tx.type === 'Reward';
+      tabMatch = tx.type === 'Yield Claim' || tx.type === 'Reward' || tx.type === 'Booster Income';
     }
 
     // 2. Search Query Match

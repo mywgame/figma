@@ -17,6 +17,7 @@ import {
   ChevronRight,
   X,
   Crown,
+  Rocket,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useTheme } from '../../hooks/useTheme.ts';
@@ -24,7 +25,7 @@ import { useLocalization } from '../../contexts/LocalizationContext.tsx';
 import logoImg from '../../../assets/images/branding/logo.png';
 import logoMarkImg from '../../../assets/images/branding/logo-mark.png';
 
-export type DashboardTab = 'dashboard' | 'vip' | 'profile' | 'team' | 'transactions' | 'security' | 'twoFactor' | 'withdrawalAddresses' | 'settings' | 'support' | 'deposit' | 'withdrawal' | 'rewards' | 'staking' | 'task';
+export type DashboardTab = 'dashboard' | 'vip' | 'booster' | 'profile' | 'team' | 'transactions' | 'security' | 'twoFactor' | 'withdrawalAddresses' | 'settings' | 'support' | 'deposit' | 'withdrawal' | 'rewards' | 'staking' | 'task';
 
 interface SidebarProps {
   activeTab: DashboardTab;
@@ -51,6 +52,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const menuItems = [
     { id: 'dashboard' as DashboardTab, label: t('dashboard', 'Dashboard'), icon: LayoutDashboard },
     { id: 'vip' as DashboardTab, label: t('vip', 'VIP Club'), icon: Crown },
+    { id: 'booster' as DashboardTab, label: t('booster', 'Booster Income'), icon: Rocket },
     { id: 'profile' as DashboardTab, label: t('profile', 'Profile'), icon: User },
     { id: 'team' as DashboardTab, label: t('team', 'My Team'), icon: Users },
     { id: 'transactions' as DashboardTab, label: t('transactions', 'Transactions'), icon: History },

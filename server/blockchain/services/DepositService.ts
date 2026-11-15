@@ -13,6 +13,7 @@ import { settingsRepository } from '../../repositories/settingsRepository.ts';
 import { vipService } from '../../services/vipService.ts';
 import { claimService } from '../../services/claimService.ts';
 import { auditRepository } from '../../repositories/auditRepository.ts';
+import { boosterService } from '../../services/boosterService.ts';
 import { BlockchainProvider } from '../interfaces/BlockchainProvider.ts';
 import { activeBlockchainProvider } from '../providers/index.ts';
 import { db } from '../../../src/db/index.ts';
@@ -143,6 +144,13 @@ export class DepositService {
       await claimService.syncPendingClaimForUser(userId);
     } catch (claimSyncErr) {
       console.error('[DepositService] Failed to sync pending claim reward after deposit:', claimSyncErr);
+    }
+
+    // 7c. Trigger 10-Day Booster Challenge (turnover attribution, activation, and direct qualification)
+    try {
+      await boosterService.handleDepositCompleted(deposit.id, adminUid || 'SYSTEM');
+    } catch (boosterErr) {
+      console.error('[DepositService] Non-fatal Booster Challenge hook error:', boosterErr);
     }
 
     // 8. Update on-chain balance of the associated permanent deposit address & check auto-sweep

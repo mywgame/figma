@@ -29,6 +29,7 @@ import { adminSecurityRepository } from '../repositories/adminSecurityRepository
 import { settingsRepository } from '../repositories/settingsRepository.ts';
 import { taskRepository } from '../repositories/taskRepository.ts';
 import { SecurityLogger } from '../utils/securityLogger.ts';
+import { boosterService } from '../services/boosterService.ts';
 
 export class AdminController {
   /**
@@ -1794,6 +1795,90 @@ export class AdminController {
         message: 'New recovery codes generated successfully!',
         recoveryCodes: rawRecoveryCodes,
       }, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET Booster Income Admin Overview & Cycles
+   */
+  async getBoosterOverview(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) {
+        throw new ApiError(401, 'Authentication credentials required', 'UNAUTHORIZED');
+      }
+      const overview = await boosterService.getAdminOverview();
+      return sendSuccess(res, overview, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET Booster Challenges paginated inspector
+   */
+  async getBoosterChallenges(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) {
+        throw new ApiError(401, 'Authentication credentials required', 'UNAUTHORIZED');
+      }
+      const status = (req.query.status as string) || 'ALL';
+      const search = (req.query.search as string) || '';
+      const page = req.query.page ? parseInt(req.query.page as string, 10) : 1;
+      const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
+      const data = await boosterService.getAdminChallenges({ status, search, page, limit });
+      return sendSuccess(res, data, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET Booster Reward Distribution History
+   */
+  async getBoosterRewardsHistory(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) {
+        throw new ApiError(401, 'Authentication credentials required', 'UNAUTHORIZED');
+      }
+      const cycleId = req.query.cycleId as string | undefined;
+      const page = req.query.page ? parseInt(req.query.page as string, 10) : 1;
+      const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 25;
+      const data = await boosterService.getAdminRewardsHistory({ cycleId, page, limit });
+      return sendSuccess(res, data, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST Preview Booster Cycle Equal + Capped Distribution
+   */
+  async previewBoosterCycle(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) {
+        throw new ApiError(401, 'Authentication credentials required', 'UNAUTHORIZED');
+      }
+      const { cycleId } = req.params;
+      const preview = await boosterService.previewCycleDistribution(cycleId);
+      return sendSuccess(res, preview, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST Execute Atomic Booster Cycle Distribution
+   */
+  async distributeBoosterCycle(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) {
+        throw new ApiError(401, 'Authentication credentials required', 'UNAUTHORIZED');
+      }
+      const { cycleId } = req.params;
+      const result = await boosterService.distributeCycleRewards(cycleId, req.user.uid);
+      return sendSuccess(res, result, 200);
     } catch (error) {
       next(error);
     }

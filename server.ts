@@ -18,6 +18,7 @@ import { rpcDepositScanner } from './server/blockchain/services/RpcDepositScanne
 import { treasuryService } from './server/blockchain/services/TreasuryService.ts';
 import { sweepQueueProcessor } from './server/blockchain/services/SweepQueueProcessor.ts';
 import { withdrawalService } from './server/blockchain/services/WithdrawalService.ts';
+import { boosterService } from './server/services/boosterService.ts';
 
 async function bootstrap() {
   const app = express();
@@ -96,6 +97,13 @@ async function bootstrap() {
         }
       } catch (err: any) {
         logger.warn('[Bootstrap] Non-fatal: unable to reconcile stuck withdrawals at startup:', err.message);
+      }
+
+      try {
+        await boosterService.ensureOpenCycle();
+        logger.info('[Bootstrap] Booster Income schema and active pool cycle verified.');
+      } catch (err: any) {
+        logger.warn('[Bootstrap] Non-fatal: unable to verify Booster Income cycle at startup:', err.message);
       }
     })();
   });

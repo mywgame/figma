@@ -50,6 +50,7 @@ import { TrialFundView } from './TrialFundView.tsx';
 import { TreasuryView } from './TreasuryView.tsx';
 import { ReferralSystemView } from './ReferralSystemView.tsx';
 import { ResetView } from './ResetView.tsx';
+import { BoosterView } from './BoosterView.tsx';
 
 interface EnterpriseAdminDashboardProps {
   onBackToLanding: () => void;
@@ -87,6 +88,8 @@ export const EnterpriseAdminDashboard: React.FC<EnterpriseAdminDashboardProps> =
         return <VipView t={t} isDark={isDark} />;
       case 'income':
         return <IncomeView t={t} isDark={isDark} />;
+      case 'booster':
+        return <BoosterView t={t} isDark={isDark} />;
       case 'rewards':
         return <RewardsView t={t} isDark={isDark} />;
       case 'salary':

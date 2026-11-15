@@ -889,6 +889,70 @@ class ApiService {
   async bulkActionQueue(itemIds: string[], action: 'FUND_GAS' | 'SWEEP' | 'FUND_AND_SWEEP'): Promise<ApiResponse<any>> {
     return this.post<any>('/admin/treasury/sweep-queue/bulk-action', { itemIds, action });
   }
+
+  /* =========================================================================
+   * BOOSTER INCOME (10-DAY BOOSTER CHALLENGE) ENDPOINTS
+   * ========================================================================= */
+
+  /**
+   * User: Retrieve 10-Day Booster Challenge state, direct referrals, pool info, and reward history
+   */
+  async getUserBoosterStatus(): Promise<ApiResponse<any>> {
+    return this.get<any>('/users/booster/status');
+  }
+
+  /**
+   * Admin: Retrieve Booster Management overview metrics and cycles
+   */
+  async getAdminBoosterOverview(): Promise<ApiResponse<any>> {
+    return this.get<any>('/admin/booster/overview');
+  }
+
+  /**
+   * Admin: Retrieve paginated Booster challenges & referral qualification inspector
+   */
+  async getAdminBoosterChallenges(params?: {
+    status?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<ApiResponse<any>> {
+    const query = new URLSearchParams();
+    if (params?.status) query.append('status', params.status);
+    if (params?.search) query.append('search', params.search);
+    if (params?.page) query.append('page', String(params.page));
+    if (params?.limit) query.append('limit', String(params.limit));
+    return this.get<any>(`/admin/booster/challenges?${query.toString()}`);
+  }
+
+  /**
+   * Admin: Retrieve Booster reward distribution history
+   */
+  async getAdminBoosterRewards(params?: {
+    cycleId?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<ApiResponse<any>> {
+    const query = new URLSearchParams();
+    if (params?.cycleId) query.append('cycleId', params.cycleId);
+    if (params?.page) query.append('page', String(params.page));
+    if (params?.limit) query.append('limit', String(params.limit));
+    return this.get<any>(`/admin/booster/rewards?${query.toString()}`);
+  }
+
+  /**
+   * Admin: Preview Booster Pool equal + capped distribution for an open cycle
+   */
+  async previewAdminBoosterCycle(cycleId: string): Promise<ApiResponse<any>> {
+    return this.post<any>(`/admin/booster/cycles/${cycleId}/preview`, {});
+  }
+
+  /**
+   * Admin: Execute atomic Booster Pool distribution for an open cycle
+   */
+  async distributeAdminBoosterCycle(cycleId: string): Promise<ApiResponse<any>> {
+    return this.post<any>(`/admin/booster/cycles/${cycleId}/distribute`, {});
+  }
 }
 
 export const api = new ApiService();

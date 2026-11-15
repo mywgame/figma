@@ -49,6 +49,7 @@ const DepositView = React.lazy(() => import('./Deposit/DepositView.tsx').then(m 
 const WithdrawalView = React.lazy(() => import('./Withdrawal/WithdrawalView.tsx').then(m => ({ default: m.WithdrawalView })));
 const StakingView = React.lazy(() => import('./Staking/StakingView.tsx').then(m => ({ default: m.StakingView })));
 const TaskView = React.lazy(() => import('./Task/TaskView.tsx').then(m => ({ default: m.TaskView })));
+const BoosterView = React.lazy(() => import('./Booster/BoosterView.tsx').then(m => ({ default: m.BoosterView })));
 
 // Loading Skeletons
 import {
@@ -235,7 +236,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     onBackToLanding();
   };
 
-  const handleQuickAction = (actionType: 'deposit' | 'withdraw' | 'claim' | 'staking' | 'team' | 'invite' | 'task' | 'transactions') => {
+  const handleQuickAction = (actionType: 'deposit' | 'withdraw' | 'claim' | 'staking' | 'team' | 'invite' | 'task' | 'transactions' | 'booster') => {
     if (actionType === 'deposit') {
       setActiveTab('deposit');
     } else if (actionType === 'withdraw') {
@@ -248,6 +249,8 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       setActiveTab('task');
     } else if (actionType === 'transactions') {
       setActiveTab('transactions');
+    } else if (actionType === 'booster') {
+      setActiveTab('booster');
     }
   };
 
@@ -419,6 +422,22 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               onNavigateToReferrals={() => setActiveTab('team')}
               onNavigate={(tab) => setActiveTab(tab as DashboardTab)}
               onRefresh={() => fetchDashboard(true)}
+            />
+          </Suspense>
+        );
+      case 'booster':
+        return (
+          <Suspense
+            fallback={
+              <DashboardLayout title="Booster Income" onBack={() => setActiveTab('dashboard')}>
+                <DepositSkeleton />
+              </DashboardLayout>
+            }
+          >
+            <BoosterView
+              onBack={() => setActiveTab('dashboard')}
+              onNavigateToDeposit={() => setActiveTab('deposit')}
+              onNavigateToTeam={() => setActiveTab('team')}
             />
           </Suspense>
         );

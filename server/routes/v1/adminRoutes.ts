@@ -778,4 +778,59 @@ router.delete(
   adminController.deleteAnnouncement
 );
 
+/**
+ * @route GET /api/v1/admin/booster/overview
+ * @desc Retrieve 10-Day Booster Challenge KPIs, turnover, and pool cycles
+ */
+router.get(
+  '/booster/overview',
+  requireAuth,
+  requireRole([UserRole.ADMIN, UserRole.SUPERADMIN]),
+  adminController.getBoosterOverview
+);
+
+/**
+ * @route GET /api/v1/admin/booster/challenges
+ * @desc Retrieve paginated user Booster Challenge & referral qualification details
+ */
+router.get(
+  '/booster/challenges',
+  requireAuth,
+  requireRole([UserRole.ADMIN, UserRole.SUPERADMIN]),
+  adminController.getBoosterChallenges
+);
+
+/**
+ * @route GET /api/v1/admin/booster/rewards
+ * @desc Retrieve Booster reward distribution history
+ */
+router.get(
+  '/booster/rewards',
+  requireAuth,
+  requireRole([UserRole.ADMIN, UserRole.SUPERADMIN]),
+  adminController.getBoosterRewardsHistory
+);
+
+/**
+ * @route POST /api/v1/admin/booster/cycles/:cycleId/preview
+ * @desc Dry-run equal + package-capped distribution preview for a Booster Pool cycle
+ */
+router.post(
+  '/booster/cycles/:cycleId/preview',
+  requireAuth,
+  requireRole([UserRole.ADMIN, UserRole.SUPERADMIN]),
+  adminController.previewBoosterCycle
+);
+
+/**
+ * @route POST /api/v1/admin/booster/cycles/:cycleId/distribute
+ * @desc Execute atomic Booster Pool distribution for a cycle
+ */
+router.post(
+  '/booster/cycles/:cycleId/distribute',
+  requireAuth,
+  requireRole([UserRole.ADMIN, UserRole.SUPERADMIN]),
+  adminController.distributeBoosterCycle
+);
+
 export default router;

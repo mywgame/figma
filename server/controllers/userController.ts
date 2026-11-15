@@ -35,6 +35,7 @@ import { walletRepository } from '../repositories/walletRepository.ts';
 import { vipRepository } from '../repositories/vipRepository.ts';
 import { claimRepository } from '../repositories/claimRepository.ts';
 import { teamCommissionHistoryRepository } from '../repositories/teamCommissionHistoryRepository.ts';
+import { boosterService } from '../services/boosterService.ts';
 
 function isValidCryptoAddress(network: string, address: string): boolean {
   if (network === 'USDT_BEP20' || network === 'USDT_POLYGON') {
@@ -1221,6 +1222,22 @@ export class UserController {
     try {
       const announcements = await adminService.getAnnouncements();
       return sendSuccess(res, announcements || [], 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Fetch user's 10-Day Booster Challenge dashboard state and pool metrics
+   */
+  async getBoosterStatus(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) {
+        throw new ApiError(401, 'Authentication credentials required', 'UNAUTHORIZED');
+      }
+      const user = await userService.getUserProfile(req.user.uid);
+      const data = await boosterService.getUserBoosterDashboard(user.id);
+      return sendSuccess(res, data, 200);
     } catch (error) {
       next(error);
     }

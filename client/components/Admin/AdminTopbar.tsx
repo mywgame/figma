@@ -63,6 +63,7 @@ export const AdminTopbar: React.FC<AdminTopbarProps> = ({
       case 'withdrawals': return 'Withdrawals';
       case 'vip': return 'VIP Management';
       case 'income': return 'Team Commission Engine';
+      case 'booster': return 'Booster Income';
       case 'rewards': return 'Rewards Pool';
       case 'salary': return 'Salaries';
       case 'trial_fund': return 'Trial Fund Settings';

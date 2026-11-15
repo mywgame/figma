@@ -17,7 +17,8 @@ import {
   Calendar,
   Copy,
   Check,
-  Search
+  Search,
+  Rocket
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Transaction } from './types.ts';
@@ -53,6 +54,11 @@ const getTypeMeta = (type: string) => {
       return {
         icon: Gift,
         bg: 'bg-purple-500/10 text-purple-400 border-purple-500/20',
+      };
+    case 'Booster Income':
+      return {
+        icon: Rocket,
+        bg: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
       };
     case 'Referral Income':
       return {
@@ -294,6 +300,8 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
                     return 'Referral';
                   case 'Team Income':
                     return 'Team';
+                  case 'Booster Income':
+                    return 'Booster';
                   default:
                     return type;
                 }

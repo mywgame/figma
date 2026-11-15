@@ -38,3 +38,4 @@ export * from './team_commission_history.ts';
 export * from './treasury.ts';
 export * from './admin_security.ts';
 export * from './tasks.ts';
+export * from './booster.ts';

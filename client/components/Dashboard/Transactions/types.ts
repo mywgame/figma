@@ -8,6 +8,7 @@ export type TransactionType =
   | 'Withdrawal'
   | 'Yield Claim'
   | 'Reward'
+  | 'Booster Income'
   | 'Team Income'
   | 'Referral Income'
   | 'Salary'
