@@ -10,11 +10,8 @@ import {
   CheckCircle2,
   XCircle,
   AlertCircle,
-  Users,
-  Award,
   ArrowUpRight,
   RefreshCw,
-  ShieldCheck,
   Wallet,
 } from 'lucide-react';
 import { DashboardLayout } from '../Layout/DashboardLayout.tsx';
@@ -196,7 +193,6 @@ export const BoosterView: React.FC<BoosterViewProps> = ({
   }, [data]);
 
   const challenge = data?.challenge || null;
-  const pool = data?.pool || null;
   const countdown = formatCountdown(liveRemainingSeconds);
 
   const renderDirectRow = (slot: DirectSlot, requiredAmount: string) => {
@@ -421,11 +417,9 @@ export const BoosterView: React.FC<BoosterViewProps> = ({
               )}
             </section>
 
-            {/* 2. Two-Column Split: Direct Referral Qualification + Active Booster Pool */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-              {/* Left: Direct Referrals 1 & 2 */}
-              <section className={`lg:col-span-7 rounded-2xl border p-5 sm:p-6 flex flex-col justify-between ${t.card}`}>
-                <div className="space-y-4">
+            {/* 2. Direct Referral Qualification (Level 1) */}
+            <section className={`rounded-2xl border p-5 sm:p-6 ${t.card}`}>
+              <div className="space-y-4">
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <h3 className={`text-base font-display font-bold ${t.text}`}>
@@ -478,65 +472,7 @@ export const BoosterView: React.FC<BoosterViewProps> = ({
                     </div>
                   )}
                 </div>
-              </section>
-
-              {/* Right: Active Booster Pool Information */}
-              <section className={`lg:col-span-5 rounded-2xl border p-5 sm:p-6 flex flex-col justify-between ${t.card}`}>
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <h3 className={`text-base font-display font-bold ${t.text}`}>
-                        Booster Pool Information
-                      </h3>
-                      <p className={`text-xs mt-0.5 ${t.textMuted}`}>
-                        {pool ? `${pool.cycleCode} · Active Booster Pool Cycle` : 'Active Cycle'}
-                      </p>
-                    </div>
-                    <Award className="w-5 h-5 text-amber-500 shrink-0" />
-                  </div>
-
-                  {pool && (
-                    <div className={`divide-y ${t.sep}`}>
-                      <div className="flex items-center justify-between py-3 text-xs">
-                        <span className={t.textSub}>Current Cycle Booster Pool</span>
-                        <span className={`font-mono font-bold tabular-nums ${t.text}`}>
-                          {formatUsd(pool.grossPoolAmount)}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between py-3 text-xs">
-                        <span className={t.textSub}>Previous Cycle Rollover In</span>
-                        <span className={`font-mono font-bold tabular-nums ${t.text}`}>
-                          {formatUsd(pool.rolloverInAmount)}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between py-3 text-xs">
-                        <span className={t.textSub}>Total Available Booster Pool</span>
-                        <span className="font-mono font-bold tabular-nums text-cyan-500 text-sm">
-                          {formatUsd(pool.totalAvailablePool)}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between py-3 text-xs">
-                        <span className={t.textSub}>Current Eligible Achievers</span>
-                        <span className={`font-mono font-bold tabular-nums ${t.text}`}>
-                          {pool.eligibleAchieversCount}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between py-3 text-xs">
-                        <span className={t.textSub}>Est. Equal Share (Before Cap)</span>
-                        <span className="font-mono font-bold tabular-nums text-emerald-500">
-                          {formatUsd(pool.estimatedIndividualShare)}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className={`mt-4 pt-3 border-t ${t.sep} flex items-center gap-2 text-[11px] ${t.textMuted}`}>
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                  <span>Every achiever payout is capped at their package amount; excess rolls over to the next pool.</span>
-                </div>
-              </section>
-            </div>
+            </section>
 
             {/* 3. Program Rules Summary */}
             <section className={`rounded-2xl border p-5 sm:p-6 ${t.card}`}>
