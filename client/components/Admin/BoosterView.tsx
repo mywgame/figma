@@ -18,6 +18,8 @@ import {
   Eye,
   AlertCircle,
   Layers,
+  UserPlus,
+  X,
 } from 'lucide-react';
 import { Card } from '../ui/index.ts';
 import { ThemeTokens } from '../ui/themeTokens.ts';
@@ -56,9 +58,108 @@ export const BoosterView: React.FC<AdminBoosterViewProps> = ({ t, isDark }) => {
   const [isDistributing, setIsDistributing] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  // Manual Achiever Modal state
+  const [showManualModal, setShowManualModal] = useState(false);
+  const [candidateSearch, setCandidateSearch] = useState('');
+  const [candidates, setCandidates] = useState<any[]>([]);
+  const [candidatesLoading, setCandidatesLoading] = useState(false);
+  const [selectedCandidate, setSelectedCandidate] = useState<any | null>(null);
+  const [manualUserIdentifier, setManualUserIdentifier] = useState('');
+  const [manualPackageAmount, setManualPackageAmount] = useState('');
+  const [manualDirect1, setManualDirect1] = useState('');
+  const [manualDirect2, setManualDirect2] = useState('');
+  const [manualNotes, setManualNotes] = useState('');
+  const [manualError, setManualError] = useState<string | null>(null);
+  const [isAddingManual, setIsAddingManual] = useState(false);
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 4000);
+  };
+
+  const fetchCandidates = useCallback(async (q: string) => {
+    setCandidatesLoading(true);
+    try {
+      const res = await api.searchAdminBoosterCandidates(q);
+      if (res.success && Array.isArray(res.data)) {
+        setCandidates(res.data);
+      }
+    } catch {
+      // Non-fatal search error
+    } finally {
+      setCandidatesLoading(false);
+    }
+  }, []);
+
+  const openManualModal = (prefillChallenge?: any) => {
+    setManualError(null);
+    setSelectedCandidate(null);
+    if (prefillChallenge) {
+      setManualUserIdentifier(prefillChallenge.displayId || prefillChallenge.email || '');
+      setManualPackageAmount(String(parseFloat(prefillChallenge.packageAmount || '0') || ''));
+      setCandidateSearch(prefillChallenge.displayId || prefillChallenge.email || '');
+    } else {
+      setManualUserIdentifier('');
+      setManualPackageAmount('');
+      setCandidateSearch('');
+    }
+    setManualDirect1('');
+    setManualDirect2('');
+    setManualNotes('');
+    setShowManualModal(true);
+    fetchCandidates(prefillChallenge?.displayId || '');
+  };
+
+  useEffect(() => {
+    if (!showManualModal) return;
+    const timer = setTimeout(() => {
+      fetchCandidates(candidateSearch);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [candidateSearch, showManualModal, fetchCandidates]);
+
+  const handleSelectCandidate = (cand: any) => {
+    setSelectedCandidate(cand);
+    setManualUserIdentifier(cand.displayId || cand.email);
+    const defaultPkg = cand.challengePackageAmount || cand.firstRealDepositAmount || '';
+    if (defaultPkg) {
+      const num = parseFloat(defaultPkg);
+      setManualPackageAmount(isNaN(num) ? '' : String(num));
+    }
+    setManualError(null);
+  };
+
+  const handleSubmitManualAchiever = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualUserIdentifier.trim()) {
+      setManualError('Please select or enter a User ID, email, or username.');
+      return;
+    }
+    setIsAddingManual(true);
+    setManualError(null);
+    try {
+      const res = await api.addManualAdminBoosterAchiever({
+        userIdentifier: manualUserIdentifier.trim(),
+        packageAmount: manualPackageAmount.trim() || undefined,
+        direct1Identifier: manualDirect1.trim() || undefined,
+        direct2Identifier: manualDirect2.trim() || undefined,
+        notes: manualNotes.trim() || undefined,
+      });
+      if (res.success && res.data) {
+        setShowManualModal(false);
+        setPreviewData(null);
+        showToast(
+          `Added ${res.data.user?.displayId || manualUserIdentifier} to Booster Pool (${res.data.cycleCode}) with $${parseFloat(res.data.challenge?.packageAmount || '0').toFixed(2)} cap.`
+        );
+        await loadAll();
+      } else {
+        setManualError(res.error?.message || 'Failed to add Booster achiever.');
+      }
+    } catch (err: any) {
+      setManualError(err.message || 'Failed to add Booster achiever.');
+    } finally {
+      setIsAddingManual(false);
+    }
   };
 
   const loadAll = useCallback(async () => {
@@ -174,13 +275,20 @@ export const BoosterView: React.FC<AdminBoosterViewProps> = ({ t, isDark }) => {
             Monitor 10-Day Booster Challenges, verify Direct 1 &amp; 2 qualifications, and settle the 10% Company Turnover Pool.
           </p>
         </div>
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
             onClick={loadAll}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${t.sep} ${t.textSub} hover:text-cyan-500`}
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
+          </button>
+          <button
+            onClick={() => openManualModal()}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>Add Achiever Manually</span>
           </button>
           {activeCycle && (
             <button
@@ -447,6 +555,8 @@ export const BoosterView: React.FC<AdminBoosterViewProps> = ({ t, isDark }) => {
                           <span className="font-mono text-emerald-500">{formatUsd(ch.direct1PackageAmount)}</span>
                           <div className={`text-[11px] ${t.textMuted}`}>{ch.direct1User.userId}</div>
                         </div>
+                      ) : ch.status === 'ELIGIBLE' || ch.status === 'REWARD_DISTRIBUTED' ? (
+                        <span className="text-emerald-500 font-medium">Admin Verified</span>
                       ) : (
                         <span className={t.textMuted}>Pending</span>
                       )}
@@ -457,22 +567,35 @@ export const BoosterView: React.FC<AdminBoosterViewProps> = ({ t, isDark }) => {
                           <span className="font-mono text-emerald-500">{formatUsd(ch.direct2PackageAmount)}</span>
                           <div className={`text-[11px] ${t.textMuted}`}>{ch.direct2User.userId}</div>
                         </div>
+                      ) : ch.status === 'ELIGIBLE' || ch.status === 'REWARD_DISTRIBUTED' ? (
+                        <span className="text-emerald-500 font-medium">Admin Verified</span>
                       ) : (
                         <span className={t.textMuted}>Pending</span>
                       )}
                     </td>
                     <td className="py-3 pr-4 font-semibold">
-                      <span
-                        className={
-                          ch.status === 'ELIGIBLE' || ch.status === 'REWARD_DISTRIBUTED'
-                            ? 'text-emerald-500'
-                            : ch.status === 'IN_PROGRESS'
-                              ? 'text-cyan-500'
-                              : 'text-rose-500'
-                        }
-                      >
-                        {ch.displayStatus}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={
+                            ch.status === 'ELIGIBLE' || ch.status === 'REWARD_DISTRIBUTED'
+                              ? 'text-emerald-500'
+                              : ch.status === 'IN_PROGRESS'
+                                ? 'text-cyan-500'
+                                : 'text-rose-500'
+                          }
+                        >
+                          {ch.displayStatus}
+                        </span>
+                        {(ch.status === 'IN_PROGRESS' || ch.status === 'EXPIRED' || ch.status === 'NOT_ELIGIBLE') && (
+                          <button
+                            onClick={() => openManualModal(ch)}
+                            className="px-2 py-0.5 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 border border-emerald-500/25 text-[10px] font-bold cursor-pointer whitespace-nowrap"
+                            title="Mark Eligible in Booster Pool"
+                          >
+                            + Pool
+                          </button>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 text-right font-mono font-bold tabular-nums text-emerald-500">
                       {formatUsd(ch.finalRewardAmount)}
@@ -578,6 +701,221 @@ export const BoosterView: React.FC<AdminBoosterViewProps> = ({ t, isDark }) => {
             </tbody>
           </table>
         </Card>
+      )}
+
+      {showManualModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div
+            className={`w-full max-w-xl rounded-2xl border shadow-2xl overflow-hidden ${
+              isDark ? 'bg-[#0d112b] border-white/10 text-white' : 'bg-white border-gray-200 text-gray-900'
+            }`}
+          >
+            <div className={`flex items-center justify-between px-5 py-4 border-b ${t.sep}`}>
+              <div>
+                <h3 className={`text-base font-display font-bold ${t.text}`}>
+                  Add Booster Achiever Manually
+                </h3>
+                <p className={`text-xs mt-0.5 ${t.textMuted}`}>
+                  Enroll a pre-launch or verified achiever directly into {activeCycle?.cycleCode || 'the active Booster Pool'}
+                </p>
+              </div>
+              <button
+                onClick={() => setShowManualModal(false)}
+                className={`p-1.5 rounded-lg hover:bg-white/10 cursor-pointer ${t.textMuted}`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitManualAchiever} className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
+              {/* Step 1: Live User Search */}
+              <div className="space-y-2">
+                <label className={`block text-xs font-semibold ${t.textSub}`}>
+                  Search &amp; Select User (User ID, Email, or Username)
+                </label>
+                <div className="relative">
+                  <Search className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${t.textMuted}`} />
+                  <input
+                    type="text"
+                    value={candidateSearch}
+                    onChange={(e) => setCandidateSearch(e.target.value)}
+                    placeholder="Type user ID, email, or name..."
+                    className={`w-full pl-9 pr-3 py-2 rounded-xl border text-xs focus:outline-none ${
+                      isDark
+                        ? 'bg-white/5 border-white/10 text-white placeholder-gray-500'
+                        : 'bg-gray-50 border-gray-200 text-gray-900 placeholder-gray-400'
+                    }`}
+                  />
+                </div>
+
+                {/* Matching Candidates Picker */}
+                <div className={`max-h-40 overflow-y-auto rounded-xl border divide-y ${t.sep}`}>
+                  {candidatesLoading ? (
+                    <div className={`p-3 text-center text-xs ${t.textMuted}`}>Searching users...</div>
+                  ) : candidates.length === 0 ? (
+                    <div className={`p-3 text-center text-xs ${t.textMuted}`}>No matching users found</div>
+                  ) : (
+                    candidates.map((cand) => {
+                      const blocked =
+                        cand.challengeStatus === 'ELIGIBLE' ||
+                        cand.challengeStatus === 'REWARD_DISTRIBUTED';
+                      const isSelected = selectedCandidate?.id === cand.id;
+                      return (
+                        <button
+                          type="button"
+                          key={cand.id}
+                          disabled={blocked}
+                          onClick={() => handleSelectCandidate(cand)}
+                          className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs transition-colors ${
+                            blocked
+                              ? 'opacity-50 cursor-not-allowed'
+                              : isSelected
+                                ? isDark
+                                  ? 'bg-emerald-500/15'
+                                  : 'bg-emerald-50'
+                                : 'hover:bg-white/5 cursor-pointer'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className={`font-semibold truncate ${t.text}`}>
+                              {cand.name}{' '}
+                              <span className={`font-mono text-[11px] ${t.textMuted}`}>({cand.displayId})</span>
+                            </div>
+                            <div className={`text-[11px] truncate ${t.textMuted}`}>{cand.email}</div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className={`font-mono font-bold ${t.text}`}>
+                              {cand.firstRealDepositAmount
+                                ? formatUsd(cand.firstRealDepositAmount)
+                                : 'No Deposit'}
+                            </div>
+                            <div
+                              className={`text-[10px] font-semibold ${
+                                cand.challengeStatus === 'ELIGIBLE' || cand.challengeStatus === 'REWARD_DISTRIBUTED'
+                                  ? 'text-emerald-500'
+                                  : cand.challengeStatus === 'NONE'
+                                    ? t.textMuted
+                                    : 'text-amber-500'
+                              }`}
+                            >
+                              {cand.challengeStatus === 'NONE' ? 'Not in Booster' : cand.challengeStatus}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* Selected User ID + Package Amount (Cap) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className={`block text-xs font-semibold ${t.textSub}`}>
+                    Target User ID / Email *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={manualUserIdentifier}
+                    onChange={(e) => setManualUserIdentifier(e.target.value)}
+                    placeholder="e.g. USR12345 or user@mail.com"
+                    className={`w-full px-3 py-2 rounded-xl border text-xs font-mono focus:outline-none ${
+                      isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-gray-50 border-gray-200 text-gray-900'
+                    }`}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className={`block text-xs font-semibold ${t.textSub}`}>
+                    Package Cap (USDT) *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={manualPackageAmount}
+                    onChange={(e) => setManualPackageAmount(e.target.value)}
+                    placeholder="Auto from 1st deposit or e.g. 100"
+                    className={`w-full px-3 py-2 rounded-xl border text-xs font-mono focus:outline-none ${
+                      isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-gray-50 border-gray-200 text-gray-900'
+                    }`}
+                  />
+                </div>
+              </div>
+
+              {/* Optional Direct Referrals */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className={`block text-xs font-semibold ${t.textSub}`}>
+                    Direct Referral 1 (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={manualDirect1}
+                    onChange={(e) => setManualDirect1(e.target.value)}
+                    placeholder="User ID or email (optional)"
+                    className={`w-full px-3 py-2 rounded-xl border text-xs font-mono focus:outline-none ${
+                      isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-gray-50 border-gray-200 text-gray-900'
+                    }`}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className={`block text-xs font-semibold ${t.textSub}`}>
+                    Direct Referral 2 (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={manualDirect2}
+                    onChange={(e) => setManualDirect2(e.target.value)}
+                    placeholder="User ID or email (optional)"
+                    className={`w-full px-3 py-2 rounded-xl border text-xs font-mono focus:outline-none ${
+                      isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-gray-50 border-gray-200 text-gray-900'
+                    }`}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className={`block text-xs font-semibold ${t.textSub}`}>
+                  Verification Note (Audit Log)
+                </label>
+                <input
+                  type="text"
+                  value={manualNotes}
+                  onChange={(e) => setManualNotes(e.target.value)}
+                  placeholder="Pre-launch Booster achiever verified"
+                  className={`w-full px-3 py-2 rounded-xl border text-xs focus:outline-none ${
+                    isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-gray-50 border-gray-200 text-gray-900'
+                  }`}
+                />
+              </div>
+
+              {manualError && (
+                <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-400 text-xs font-medium">
+                  {manualError}
+                </div>
+              )}
+
+              <div className={`flex items-center justify-end gap-2 pt-3 border-t ${t.sep}`}>
+                <button
+                  type="button"
+                  onClick={() => setShowManualModal(false)}
+                  className={`px-4 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${t.sep} ${t.textSub}`}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isAddingManual}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>{isAddingManual ? 'Adding...' : 'Add to Booster Pool'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {toastMessage && (

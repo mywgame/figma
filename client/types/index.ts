@@ -83,6 +83,14 @@ export interface DashboardData {
     fixedAmount: string;
     thisMonthReferralEarnings: string;
   };
+  booster?: {
+    status: 'NONE' | 'IN_PROGRESS' | 'ELIGIBLE' | 'EXPIRED' | 'NOT_ELIGIBLE' | 'REWARD_DISTRIBUTED' | string;
+    qualifiedDirectCount: number;
+    packageAmount: string;
+    expiresAt: string | null;
+    daysRemaining: number;
+    finalRewardAmount: string;
+  };
 }
 
 export type IncomeAccent = 'emerald' | 'cyan' | 'purple' | 'amber';

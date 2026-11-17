@@ -72,7 +72,6 @@ export const boosterChallenges = pgTable(
       .references(() => users.id)
       .unique(),
     packageDepositId: uuid('package_deposit_id')
-      .notNull()
       .references(() => deposits.id)
       .unique(),
     packageAmount: numeric('package_amount', { precision: 20, scale: 8 }).notNull(),

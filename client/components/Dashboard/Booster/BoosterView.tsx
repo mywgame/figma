@@ -195,8 +195,11 @@ export const BoosterView: React.FC<BoosterViewProps> = ({
   const challenge = data?.challenge || null;
   const countdown = formatCountdown(liveRemainingSeconds);
 
-  const renderDirectRow = (slot: DirectSlot, requiredAmount: string) => {
+  const renderDirectRow = (slot: DirectSlot, requiredAmount: string, challengeStatus: string) => {
     const qualified = slot.status === 'QUALIFIED';
+    const adminVerified =
+      !qualified && (challengeStatus === 'ELIGIBLE' || challengeStatus === 'REWARD_DISTRIBUTED');
+    const isCompleted = qualified || adminVerified;
     return (
       <div
         key={slot.slot}
@@ -204,7 +207,7 @@ export const BoosterView: React.FC<BoosterViewProps> = ({
       >
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            {qualified ? (
+            {isCompleted ? (
               <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
             ) : (
               <Clock className="w-4 h-4 text-amber-500 shrink-0" />
@@ -213,8 +216,12 @@ export const BoosterView: React.FC<BoosterViewProps> = ({
               Direct Referral {slot.slot}
             </span>
             <span className={`text-xs ${t.textMuted}`}>·</span>
-            <span className={`text-xs font-medium ${qualified ? 'text-emerald-500' : t.textSub}`}>
-              {qualified ? 'Verified & Qualified' : 'Awaiting Qualifying Referral'}
+            <span className={`text-xs font-medium ${isCompleted ? 'text-emerald-500' : t.textSub}`}>
+              {qualified
+                ? 'Verified & Qualified'
+                : adminVerified
+                  ? 'Verified & Qualified (Admin Approved)'
+                  : 'Awaiting Qualifying Referral'}
             </span>
           </div>
           <div className={`text-xs ${t.textMuted} flex flex-wrap items-center gap-2`}>
@@ -230,6 +237,8 @@ export const BoosterView: React.FC<BoosterViewProps> = ({
                   </>
                 )}
               </>
+            ) : adminVerified ? (
+              <span>Verified as a pre-launch / manual Booster Pool achiever</span>
             ) : (
               <span>Requires a new Level-1 signup depositing {formatUsd(requiredAmount)} or more within 10 days</span>
             )}
@@ -237,8 +246,8 @@ export const BoosterView: React.FC<BoosterViewProps> = ({
         </div>
 
         <div className="flex items-center sm:flex-col sm:items-end justify-between gap-1 shrink-0">
-          <span className={`text-sm font-mono font-bold tabular-nums ${qualified ? 'text-emerald-500' : t.textMuted}`}>
-            {qualified ? formatUsd(slot.packageAmount) : '—'}
+          <span className={`text-sm font-mono font-bold tabular-nums ${isCompleted ? 'text-emerald-500' : t.textMuted}`}>
+            {qualified ? formatUsd(slot.packageAmount) : adminVerified ? formatUsd(requiredAmount) : '—'}
           </span>
           <span className={`text-[11px] font-mono tabular-nums ${t.textMuted}`}>
             Min Required: {formatUsd(requiredAmount)}
@@ -440,8 +449,8 @@ export const BoosterView: React.FC<BoosterViewProps> = ({
 
                   {challenge ? (
                     <div className={`divide-y ${t.sep}`}>
-                      {renderDirectRow(challenge.direct1, challenge.packageAmount)}
-                      {renderDirectRow(challenge.direct2, challenge.packageAmount)}
+                      {renderDirectRow(challenge.direct1, challenge.packageAmount, challenge.status)}
+                      {renderDirectRow(challenge.direct2, challenge.packageAmount, challenge.status)}
                     </div>
                   ) : (
                     <div className={`py-6 text-xs ${t.textMuted}`}>

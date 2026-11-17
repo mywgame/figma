@@ -953,6 +953,28 @@ class ApiService {
   async distributeAdminBoosterCycle(cycleId: string): Promise<ApiResponse<any>> {
     return this.post<any>(`/admin/booster/cycles/${cycleId}/distribute`, {});
   }
+
+  /**
+   * Admin: Search candidate users for manual Booster Pool achiever addition
+   */
+  async searchAdminBoosterCandidates(search: string = ''): Promise<ApiResponse<any[]>> {
+    const query = new URLSearchParams();
+    if (search.trim()) query.append('search', search.trim());
+    return this.get<any[]>(`/admin/booster/candidates?${query.toString()}`);
+  }
+
+  /**
+   * Admin: Manually add a verified / pre-launch Booster achiever to the active Booster Pool
+   */
+  async addManualAdminBoosterAchiever(payload: {
+    userIdentifier: string;
+    packageAmount?: string;
+    direct1Identifier?: string;
+    direct2Identifier?: string;
+    notes?: string;
+  }): Promise<ApiResponse<any>> {
+    return this.post<any>('/admin/booster/achievers/manual', payload);
+  }
 }
 
 export const api = new ApiService();

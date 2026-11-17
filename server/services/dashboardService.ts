@@ -18,6 +18,7 @@ import { incomeRepository } from '../repositories/incomeRepository.ts';
 import { trialFundService } from './trialFundService.ts';
 import { depositRepository } from '../repositories/depositRepository.ts';
 import { withdrawalRepository } from '../repositories/withdrawalRepository.ts';
+import { boosterRepository } from '../repositories/boosterRepository.ts';
 
 export class DashboardService {
   /**
@@ -289,6 +290,47 @@ export class DashboardService {
     const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
     const thisMonthReferralEarnings = await incomeRepository.getMonthlyReferralEarnings(userId, startOfMonth);
 
+    // 13. Lightweight Booster Challenge status lookup for Hero card
+    let boosterSummary = {
+      status: 'NONE',
+      qualifiedDirectCount: 0,
+      packageAmount: '0.00000000',
+      expiresAt: null as string | null,
+      daysRemaining: 0,
+      finalRewardAmount: '0.00000000',
+    };
+    try {
+      await boosterRepository.ensureTables();
+      const ch = await boosterRepository.findChallengeByUserId(userId);
+      if (ch) {
+        const expiresDate = new Date(ch.expiresAt);
+        const isPastExpiry = expiresDate.getTime() <= now.getTime();
+        let effectiveStatus = ch.status;
+        if (ch.status === 'IN_PROGRESS' && isPastExpiry) {
+          effectiveStatus =
+            ch.qualifiedDirectCount >= 2
+              ? 'ELIGIBLE'
+              : ch.qualifiedDirectCount > 0
+                ? 'NOT_ELIGIBLE'
+                : 'EXPIRED';
+        }
+        const daysRemaining =
+          effectiveStatus === 'IN_PROGRESS'
+            ? Math.max(0, Math.ceil((expiresDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)))
+            : 0;
+        boosterSummary = {
+          status: effectiveStatus,
+          qualifiedDirectCount: ch.qualifiedDirectCount,
+          packageAmount: ch.packageAmount,
+          expiresAt: expiresDate.toISOString(),
+          daysRemaining,
+          finalRewardAmount: ch.finalRewardAmount,
+        };
+      }
+    } catch {
+      // Non-fatal fallback keeps dashboard resilient
+    }
+
     return {
       wallet: {
         id: wallet.id,
@@ -348,6 +390,7 @@ export class DashboardService {
         fixedAmount: rewardFixedAmount,
         thisMonthReferralEarnings: thisMonthReferralEarnings.toFixed(2),
       },
+      booster: boosterSummary,
     };
   }
 }

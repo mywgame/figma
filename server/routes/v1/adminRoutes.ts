@@ -833,4 +833,26 @@ router.post(
   adminController.distributeBoosterCycle
 );
 
+/**
+ * @route GET /api/v1/admin/booster/candidates
+ * @desc Search users for manual Booster Pool achiever addition
+ */
+router.get(
+  '/booster/candidates',
+  requireAuth,
+  requireRole([UserRole.ADMIN, UserRole.SUPERADMIN]),
+  adminController.searchBoosterCandidates
+);
+
+/**
+ * @route POST /api/v1/admin/booster/achievers/manual
+ * @desc Manually add a verified / pre-launch Booster achiever to the active Booster Pool
+ */
+router.post(
+  '/booster/achievers/manual',
+  requireAuth,
+  requireRole([UserRole.ADMIN, UserRole.SUPERADMIN]),
+  adminController.addManualBoosterAchiever
+);
+
 export default router;

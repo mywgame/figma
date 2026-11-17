@@ -53,7 +53,7 @@ export class BoosterRepository {
           CREATE TABLE IF NOT EXISTS booster_challenges (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             user_id UUID NOT NULL UNIQUE REFERENCES users(id),
-            package_deposit_id UUID NOT NULL UNIQUE REFERENCES deposits(id),
+            package_deposit_id UUID UNIQUE REFERENCES deposits(id),
             package_amount NUMERIC(20,8) NOT NULL,
             activated_at TIMESTAMP NOT NULL,
             expires_at TIMESTAMP NOT NULL,
@@ -75,6 +75,7 @@ export class BoosterRepository {
             created_at TIMESTAMP NOT NULL DEFAULT NOW(),
             updated_at TIMESTAMP NOT NULL DEFAULT NOW()
           );
+          ALTER TABLE booster_challenges ALTER COLUMN package_deposit_id DROP NOT NULL;
           CREATE UNIQUE INDEX IF NOT EXISTS booster_challenges_user_uq ON booster_challenges(user_id);
           CREATE INDEX IF NOT EXISTS booster_challenges_status_idx ON booster_challenges(status);
           CREATE INDEX IF NOT EXISTS booster_challenges_expires_idx ON booster_challenges(expires_at);

@@ -1883,6 +1883,48 @@ export class AdminController {
       next(error);
     }
   }
+
+  /**
+   * GET Search users for manual Booster Pool achiever addition
+   */
+  async searchBoosterCandidates(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) {
+        throw new ApiError(401, 'Authentication credentials required', 'UNAUTHORIZED');
+      }
+      const search = (req.query.search as string) || '';
+      const candidates = await boosterService.searchManualAchieverCandidates(search);
+      return sendSuccess(res, candidates, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST Manually add an existing/pre-launch Booster achiever into the active Booster Pool
+   */
+  async addManualBoosterAchiever(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) {
+        throw new ApiError(401, 'Authentication credentials required', 'UNAUTHORIZED');
+      }
+      const { userIdentifier, packageAmount, direct1Identifier, direct2Identifier, notes } = req.body || {};
+      if (!userIdentifier || typeof userIdentifier !== 'string' || !userIdentifier.trim()) {
+        throw new ApiError(400, 'Target user ID, email, or username is required.', 'VALIDATION_ERROR');
+      }
+      const result = await boosterService.addManualAchiever({
+        userIdentifier,
+        packageAmount: packageAmount !== undefined && packageAmount !== null ? String(packageAmount) : undefined,
+        direct1Identifier: typeof direct1Identifier === 'string' ? direct1Identifier : undefined,
+        direct2Identifier: typeof direct2Identifier === 'string' ? direct2Identifier : undefined,
+        notes: typeof notes === 'string' ? notes : undefined,
+        adminUid: req.user.uid,
+      });
+      return sendSuccess(res, result, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 export const adminController = new AdminController();

@@ -185,6 +185,8 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
             rankBg: currentVip.bg,
             rankIcon: currentVip.icon,
           }}
+          booster={dashboardData.booster}
+          onBoosterClick={() => onQuickAction?.('booster')}
         />
 
         {/* 2. Quick Action Buttons — always one row (mobile shrinks size, desktop untouched) */}

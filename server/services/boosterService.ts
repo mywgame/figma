@@ -1264,6 +1264,353 @@ export class BoosterService {
       };
     });
   }
+
+  /**
+   * Resolve a user by UUID, display userId (USR.../MF...), email, or username
+   */
+  private async resolveUserByIdentifier(identifier: string, executor: any = db) {
+    const clean = identifier.trim();
+    if (!clean) return null;
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clean);
+    const rows = await executor
+      .select()
+      .from(users)
+      .where(
+        isUuid
+          ? eq(users.id, clean)
+          : sql`(LOWER(${users.userId}) = LOWER(${clean}) OR LOWER(${users.email}) = LOWER(${clean}) OR LOWER(${users.username}) = LOWER(${clean}))`
+      )
+      .limit(1);
+
+    return rows[0] || null;
+  }
+
+  /**
+   * Search users for Admin manual Booster Pool addition (returns deposit + challenge status)
+   */
+  async searchManualAchieverCandidates(search: string) {
+    await boosterRepository.ensureTables();
+    const trimmed = (search || '').trim();
+
+    const matchedUsers = await db
+      .select({
+        id: users.id,
+        userId: users.userId,
+        username: users.username,
+        name: users.name,
+        email: users.email,
+        createdAt: users.createdAt,
+      })
+      .from(users)
+      .where(
+        trimmed
+          ? sql`(${users.email} ILIKE ${'%' + trimmed + '%'} OR ${users.username} ILIKE ${'%' + trimmed + '%'} OR ${users.userId} ILIKE ${'%' + trimmed + '%'} OR ${users.name} ILIKE ${'%' + trimmed + '%'})`
+          : undefined
+      )
+      .orderBy(desc(users.createdAt))
+      .limit(12);
+
+    if (matchedUsers.length === 0) return [];
+
+    const userIds = matchedUsers.map((u) => u.id);
+
+    const [challengeRows, realDepositRows] = await Promise.all([
+      db
+        .select({
+          userId: boosterChallenges.userId,
+          status: boosterChallenges.status,
+          packageAmount: boosterChallenges.packageAmount,
+          qualifiedDirectCount: boosterChallenges.qualifiedDirectCount,
+        })
+        .from(boosterChallenges)
+        .where(inArray(boosterChallenges.userId, userIds)),
+      db
+        .select({
+          id: deposits.id,
+          userId: deposits.userId,
+          amount: deposits.amount,
+          status: deposits.status,
+          adminNotes: deposits.adminNotes,
+          createdAt: deposits.createdAt,
+        })
+        .from(deposits)
+        .where(
+          and(
+            inArray(deposits.userId, userIds),
+            inArray(deposits.status, ['COMPLETED', 'APPROVED'])
+          )
+        )
+        .orderBy(asc(deposits.createdAt)),
+    ]);
+
+    const challengeMap = new Map<string, any>();
+    for (const c of challengeRows) challengeMap.set(c.userId, c);
+
+    const depositMap = new Map<string, { firstAmount: string | null; totalMicro: bigint }>();
+    for (const d of realDepositRows) {
+      if (d.adminNotes?.includes('TRIAL_FUND')) continue;
+      const amtMicro = toMicroUnits(d.amount);
+      if (amtMicro <= 0n) continue;
+      const cur = depositMap.get(d.userId) || { firstAmount: null, totalMicro: 0n };
+      if (!cur.firstAmount) cur.firstAmount = fromMicroUnits(amtMicro);
+      cur.totalMicro += amtMicro;
+      depositMap.set(d.userId, cur);
+    }
+
+    return matchedUsers.map((u) => {
+      const ch = challengeMap.get(u.id);
+      const dep = depositMap.get(u.id);
+      return {
+        id: u.id,
+        displayId: u.userId,
+        username: u.username,
+        name: u.name || u.username || u.userId,
+        email: u.email,
+        firstRealDepositAmount: dep?.firstAmount || null,
+        totalRealDeposited: dep ? fromMicroUnits(dep.totalMicro) : '0.00000000',
+        challengeStatus: ch?.status || 'NONE',
+        challengePackageAmount: ch?.packageAmount || null,
+        qualifiedDirectCount: ch?.qualifiedDirectCount ?? 0,
+      };
+    });
+  }
+
+  /**
+   * Admin Manual Override: Add a pre-launch or verified Booster Achiever directly to the active Booster Pool
+   */
+  async addManualAchiever(input: {
+    userIdentifier: string;
+    packageAmount?: string;
+    direct1Identifier?: string;
+    direct2Identifier?: string;
+    notes?: string;
+    adminUid: string;
+  }) {
+    await boosterRepository.ensureTables();
+
+    const targetUser = await this.resolveUserByIdentifier(input.userIdentifier);
+    if (!targetUser) {
+      throw new Error('Target user not found. Please check the User ID, email, or username.');
+    }
+
+    let direct1User: any = null;
+    let direct2User: any = null;
+
+    if (input.direct1Identifier?.trim()) {
+      direct1User = await this.resolveUserByIdentifier(input.direct1Identifier);
+      if (!direct1User) {
+        throw new Error(`Direct Referral 1 user "${input.direct1Identifier}" was not found.`);
+      }
+      if (direct1User.id === targetUser.id) {
+        throw new Error('Direct Referral 1 cannot be the same as the achiever.');
+      }
+    }
+
+    if (input.direct2Identifier?.trim()) {
+      direct2User = await this.resolveUserByIdentifier(input.direct2Identifier);
+      if (!direct2User) {
+        throw new Error(`Direct Referral 2 user "${input.direct2Identifier}" was not found.`);
+      }
+      if (direct2User.id === targetUser.id) {
+        throw new Error('Direct Referral 2 cannot be the same as the achiever.');
+      }
+      if (direct1User && direct2User.id === direct1User.id) {
+        throw new Error('Direct Referral 1 and Direct Referral 2 must be two distinct users.');
+      }
+    }
+
+    const requestedPkgMicro = input.packageAmount?.trim()
+      ? toMicroUnits(input.packageAmount.trim())
+      : 0n;
+    if (input.packageAmount?.trim() && requestedPkgMicro <= 0n) {
+      throw new Error('Package Amount (Reward Cap) must be greater than 0 USDT.');
+    }
+
+    const now = new Date();
+
+    return db.transaction(async (tx) => {
+      // 1. Ensure and lock OPEN Booster Pool cycle
+      let activeCycle = await boosterRepository.findOpenCycle(tx);
+      if (!activeCycle) {
+        activeCycle = await this.ensureOpenCycle(tx);
+      }
+      const lockedCycleRows = await tx
+        .select()
+        .from(boosterCycles)
+        .where(eq(boosterCycles.id, activeCycle.id))
+        .for('update');
+      const cycle = lockedCycleRows[0] || activeCycle;
+
+      // 2. Prevent duplicate rewards or re-adding an already eligible achiever
+      const existingReward = await tx
+        .select()
+        .from(boosterRewards)
+        .where(eq(boosterRewards.userId, targetUser.id))
+        .limit(1);
+      if (existingReward.length > 0) {
+        throw new Error('This user has already received a Booster Pool reward and cannot be added again.');
+      }
+
+      const existingChallengeRows = await tx
+        .select()
+        .from(boosterChallenges)
+        .where(eq(boosterChallenges.userId, targetUser.id))
+        .for('update');
+      const existingChallenge = existingChallengeRows[0];
+
+      if (existingChallenge?.status === 'REWARD_DISTRIBUTED') {
+        throw new Error('This user already received their Booster Pool reward.');
+      }
+      if (existingChallenge?.status === 'ELIGIBLE') {
+        throw new Error('This user is already marked Eligible in the active Booster Pool.');
+      }
+
+      // 3. Find user's first completed real deposit (for linkage + default package cap)
+      const userDeposits = await tx
+        .select()
+        .from(deposits)
+        .where(
+          and(
+            eq(deposits.userId, targetUser.id),
+            inArray(deposits.status, ['COMPLETED', 'APPROVED'])
+          )
+        )
+        .orderBy(asc(deposits.createdAt));
+
+      const firstRealDeposit = userDeposits.find(
+        (d) => !d.adminNotes?.includes('TRIAL_FUND') && toMicroUnits(d.amount) > 0n
+      );
+
+      let finalPkgMicro = requestedPkgMicro;
+      if (finalPkgMicro <= 0n && existingChallenge) {
+        finalPkgMicro = toMicroUnits(existingChallenge.packageAmount);
+      }
+      if (finalPkgMicro <= 0n && firstRealDeposit) {
+        finalPkgMicro = toMicroUnits(firstRealDeposit.amount);
+      }
+      if (finalPkgMicro <= 0n) {
+        throw new Error(
+          'User has no completed real deposit on record. Please enter their Package Amount (Reward Cap in USDT).'
+        );
+      }
+
+      const finalPkgStr = fromMicroUnits(finalPkgMicro);
+      const cleanPkgLabel = finalPkgStr.replace(/\.0+$/, '');
+
+      // Check if firstRealDeposit is already claimed by another challenge (safety check)
+      let linkDepositId: string | null = null;
+      if (!existingChallenge && firstRealDeposit) {
+        const depUsed = await tx
+          .select({ id: boosterChallenges.id })
+          .from(boosterChallenges)
+          .where(eq(boosterChallenges.packageDepositId, firstRealDeposit.id))
+          .limit(1);
+        if (depUsed.length === 0) {
+          linkDepositId = firstRealDeposit.id;
+        }
+      }
+
+      let savedChallenge: any;
+      if (existingChallenge) {
+        const updated = await tx
+          .update(boosterChallenges)
+          .set({
+            packageAmount: finalPkgStr,
+            status: 'ELIGIBLE',
+            qualifiedDirectCount: 2,
+            direct1UserId: direct1User ? direct1User.id : existingChallenge.direct1UserId,
+            direct1PackageAmount: direct1User
+              ? finalPkgStr
+              : existingChallenge.direct1PackageAmount,
+            direct1QualifiedAt: direct1User
+              ? existingChallenge.direct1QualifiedAt || now
+              : existingChallenge.direct1QualifiedAt,
+            direct2UserId: direct2User ? direct2User.id : existingChallenge.direct2UserId,
+            direct2PackageAmount: direct2User
+              ? finalPkgStr
+              : existingChallenge.direct2PackageAmount,
+            direct2QualifiedAt: direct2User
+              ? existingChallenge.direct2QualifiedAt || now
+              : existingChallenge.direct2QualifiedAt,
+            eligibleAt: now,
+            assignedCycleId: cycle.id,
+            updatedAt: now,
+          })
+          .where(eq(boosterChallenges.id, existingChallenge.id))
+          .returning();
+        savedChallenge = updated[0];
+      } else {
+        const activatedAt = firstRealDeposit ? new Date(firstRealDeposit.createdAt) : now;
+        const expiresAt = new Date(activatedAt.getTime() + TEN_DAYS_MS);
+        const inserted = await tx
+          .insert(boosterChallenges)
+          .values({
+            userId: targetUser.id,
+            packageDepositId: linkDepositId,
+            packageAmount: finalPkgStr,
+            activatedAt,
+            expiresAt,
+            status: 'ELIGIBLE',
+            qualifiedDirectCount: 2,
+            direct1UserId: direct1User?.id || null,
+            direct1PackageAmount: direct1User ? finalPkgStr : null,
+            direct1QualifiedAt: direct1User ? now : null,
+            direct2UserId: direct2User?.id || null,
+            direct2PackageAmount: direct2User ? finalPkgStr : null,
+            direct2QualifiedAt: direct2User ? now : null,
+            eligibleAt: now,
+            assignedCycleId: cycle.id,
+          })
+          .returning();
+        savedChallenge = inserted[0];
+      }
+
+      // 4. Notify user and log admin audit trail
+      await tx.insert(notifications).values({
+        userId: targetUser.id,
+        message: JSON.stringify({
+          title: 'Booster Challenge Qualified',
+          description: `Your account has been verified as an Eligible Booster Achiever for ${cycle.title} (Max Reward Cap: $${cleanPkgLabel}).`,
+          icon: 'Award',
+          type: 'referral',
+        }),
+        priority: 'HIGH',
+      });
+
+      await tx.insert(auditLogs).values({
+        actorUid: input.adminUid,
+        userId: targetUser.id,
+        action: 'BOOSTER_MANUAL_ACHIEVER_ADDED',
+        resource: `booster_challenges/${savedChallenge.id}`,
+        oldValue: existingChallenge
+          ? JSON.stringify({
+              status: existingChallenge.status,
+              packageAmount: existingChallenge.packageAmount,
+            })
+          : null,
+        newValue: JSON.stringify({
+          status: 'ELIGIBLE',
+          packageAmount: finalPkgStr,
+          cycleCode: cycle.cycleCode,
+          direct1UserId: direct1User?.id || null,
+          direct2UserId: direct2User?.id || null,
+          notes: input.notes?.trim() || 'Pre-launch / manual admin verification',
+        }),
+      });
+
+      return {
+        challenge: savedChallenge,
+        user: {
+          id: targetUser.id,
+          displayId: targetUser.userId,
+          name: targetUser.name || targetUser.username || targetUser.userId,
+          email: targetUser.email,
+        },
+        cycleCode: cycle.cycleCode,
+      };
+    });
+  }
 }
 
 export const boosterService = new BoosterService();
