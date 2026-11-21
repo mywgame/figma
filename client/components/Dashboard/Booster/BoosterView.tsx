@@ -217,32 +217,28 @@ export const BoosterView: React.FC<BoosterViewProps> = ({
             </span>
             <span className={`text-xs ${t.textMuted}`}>·</span>
             <span className={`text-xs font-medium ${isCompleted ? 'text-emerald-500' : t.textSub}`}>
-              {qualified
-                ? 'Verified & Qualified'
-                : adminVerified
-                  ? 'Verified & Qualified (Admin Approved)'
-                  : 'Awaiting Qualifying Referral'}
+              {isCompleted ? 'Verified & Qualified' : 'Awaiting Qualifying Referral'}
             </span>
           </div>
-          <div className={`text-xs ${t.textMuted} flex flex-wrap items-center gap-2`}>
-            {qualified ? (
-              <>
-                <span className="font-mono tabular-nums">{slot.displayId || 'Member'}</span>
-                <span aria-hidden="true">·</span>
-                <span>{slot.name || 'Direct Partner'}</span>
-                {slot.qualifiedAt && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>Qualified {formatDateTime(slot.qualifiedAt).localDate}</span>
-                  </>
-                )}
-              </>
-            ) : adminVerified ? (
-              <span>Verified as a pre-launch / manual Booster Pool achiever</span>
-            ) : (
-              <span>Requires a new Level-1 signup depositing {formatUsd(requiredAmount)} or more within 10 days</span>
-            )}
-          </div>
+          {(qualified || !isCompleted) && (
+            <div className={`text-xs ${t.textMuted} flex flex-wrap items-center gap-2`}>
+              {qualified ? (
+                <>
+                  <span className="font-mono tabular-nums">{slot.displayId || 'Member'}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{slot.name || 'Direct Partner'}</span>
+                  {slot.qualifiedAt && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>Qualified {formatDateTime(slot.qualifiedAt).localDate}</span>
+                    </>
+                  )}
+                </>
+              ) : (
+                <span>Requires a new Level-1 signup depositing {formatUsd(requiredAmount)} or more within 10 days</span>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center sm:flex-col sm:items-end justify-between gap-1 shrink-0">

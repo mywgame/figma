@@ -1611,6 +1611,422 @@ export class BoosterService {
       };
     });
   }
+
+  /**
+   * Admin Manual Payout: Credit a verified ELIGIBLE Booster Pool achiever directly (capped at their package amount)
+   */
+  async distributeManualReward(input: {
+    challengeId: string;
+    rewardAmount: string;
+    deductFromPool?: boolean;
+    notes?: string;
+    adminUid: string;
+  }) {
+    await boosterRepository.ensureTables();
+    const now = new Date();
+    await this.expireOverdueChallenges(now);
+
+    const rewardMicro = toMicroUnits((input.rewardAmount || '').trim());
+    if (rewardMicro <= 0n) {
+      throw new Error('Reward amount must be greater than 0 USDT.');
+    }
+
+    return db.transaction(async (tx) => {
+      // 1. Ensure and lock OPEN Booster Pool cycle
+      let activeCycle = await boosterRepository.findOpenCycle(tx);
+      if (!activeCycle) {
+        activeCycle = await this.ensureOpenCycle(tx);
+      }
+      const lockedCycleRows = await tx
+        .select()
+        .from(boosterCycles)
+        .where(eq(boosterCycles.id, activeCycle.id))
+        .for('update');
+      const cycle = lockedCycleRows[0] || activeCycle;
+
+      // 2. Lock target Booster Challenge exclusively
+      const chRows = await tx
+        .select()
+        .from(boosterChallenges)
+        .where(eq(boosterChallenges.id, input.challengeId))
+        .for('update');
+      const ch = chRows[0];
+
+      if (!ch) {
+        throw new Error('Booster Challenge record not found.');
+      }
+      if (ch.status === 'REWARD_DISTRIBUTED') {
+        throw new Error('Booster reward has already been distributed to this achiever.');
+      }
+      if (ch.status !== 'ELIGIBLE') {
+        throw new Error(`Only ELIGIBLE Booster Pool achievers can receive a payout (current status: ${ch.status}).`);
+      }
+
+      // 3. Enforce Package Cap rule (finalReward <= packageAmount)
+      const pkgCapMicro = toMicroUnits(ch.packageAmount);
+      if (rewardMicro > pkgCapMicro) {
+        throw new Error(
+          `Manual reward cannot exceed the user's activated package cap of $${fromMicroUnits(pkgCapMicro).replace(/\.0+$/, '')} USDT.`
+        );
+      }
+
+      // 4. Duplicate payout guard
+      const existingReward = await tx
+        .select({ id: boosterRewards.id })
+        .from(boosterRewards)
+        .where(eq(boosterRewards.challengeId, ch.id))
+        .limit(1);
+      if (existingReward.length > 0) {
+        throw new Error('A Booster reward record already exists for this challenge.');
+      }
+
+      // 5. Optional active pool deduction
+      if (input.deductFromPool) {
+        const availPoolMicro = toMicroUnits(cycle.totalAvailablePool);
+        if (availPoolMicro < rewardMicro) {
+          throw new Error(
+            `Active Booster Pool balance ($${fromMicroUnits(availPoolMicro)}) is less than $${fromMicroUnits(rewardMicro)}. Uncheck "Deduct from Active Pool" to pay from company reserve.`
+          );
+        }
+        await tx
+          .update(boosterCycles)
+          .set({
+            totalAvailablePool: fromMicroUnits(availPoolMicro - rewardMicro),
+            totalDistributedAmount: fromMicroUnits(toMicroUnits(cycle.totalDistributedAmount) + rewardMicro),
+            updatedAt: now,
+          })
+          .where(eq(boosterCycles.id, cycle.id));
+      }
+
+      // 6. Lock and credit user wallet atomically
+      const walletRows = await tx
+        .select()
+        .from(wallets)
+        .where(eq(wallets.userId, ch.userId))
+        .for('update');
+      const wallet = walletRows[0];
+      if (!wallet) {
+        throw new Error(`Wallet missing for eligible user ${ch.userId}`);
+      }
+
+      const balBeforeMicro = toMicroUnits(wallet.availableBalance);
+      const balAfterMicro = balBeforeMicro + rewardMicro;
+      const finalRewardStr = fromMicroUnits(rewardMicro);
+      const cleanNote = input.notes?.trim() || 'Manual Admin Booster Reward Settlement';
+
+      await tx
+        .update(wallets)
+        .set({
+          availableBalance: sql`${wallets.availableBalance} + ${finalRewardStr}`,
+          incentiveIncome: sql`${wallets.incentiveIncome} + ${finalRewardStr}`,
+          totalEarned: sql`${wallets.totalEarned} + ${finalRewardStr}`,
+          updatedAt: now,
+        })
+        .where(eq(wallets.id, wallet.id));
+
+      // 7. Append-only ledger transaction
+      const txnRows = await tx
+        .insert(transactions)
+        .values({
+          userId: ch.userId,
+          walletId: wallet.id,
+          type: 'BOOSTER_INCOME',
+          referenceId: cycle.cycleCode,
+          status: 'COMPLETED',
+          description: `Booster Pool Reward (${cycle.cycleCode}): ${finalRewardStr} USDT — ${cleanNote}`,
+          amount: finalRewardStr,
+          balanceBefore: fromMicroUnits(balBeforeMicro),
+          balanceAfter: fromMicroUnits(balAfterMicro),
+          createdBy: input.adminUid,
+        })
+        .returning();
+      const txn = txnRows[0];
+
+      // 8. Income history record (INCENTIVE category)
+      await tx.insert(incomeHistory).values({
+        userId: ch.userId,
+        walletId: wallet.id,
+        type: 'INCENTIVE',
+        amount: finalRewardStr,
+        description: `Booster Income Reward (${cycle.cycleCode})`,
+        transactionId: txn.id,
+      });
+
+      // 9. Immutable booster_rewards ledger record
+      await tx.insert(boosterRewards).values({
+        cycleId: cycle.id,
+        userId: ch.userId,
+        challengeId: ch.id,
+        walletId: wallet.id,
+        packageCapAmount: fromMicroUnits(pkgCapMicro),
+        uncappedShareAmount: finalRewardStr,
+        finalRewardAmount: finalRewardStr,
+        cappedExcessAmount: '0.00000000',
+        transactionId: txn.id,
+        distributedBy: input.adminUid,
+        distributedAt: now,
+      });
+
+      // 10. Finalize challenge status
+      await tx
+        .update(boosterChallenges)
+        .set({
+          status: 'REWARD_DISTRIBUTED',
+          assignedCycleId: cycle.id,
+          finalRewardAmount: finalRewardStr,
+          rewardTransactionId: txn.id,
+          rewardedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(boosterChallenges.id, ch.id));
+
+      // 11. Notify user and log admin audit trail
+      await tx.insert(notifications).values({
+        userId: ch.userId,
+        message: JSON.stringify({
+          title: 'Booster Reward Distributed!',
+          description: `Congratulations! You received ${finalRewardStr} USDT from the Booster Pool (${cycle.cycleCode}).`,
+          icon: 'Award',
+          type: 'referral',
+        }),
+        priority: 'HIGH',
+      });
+
+      await tx.insert(auditLogs).values({
+        actorUid: input.adminUid,
+        userId: ch.userId,
+        action: 'BOOSTER_MANUAL_REWARD_DISTRIBUTED',
+        resource: `booster_challenges/${ch.id}`,
+        oldValue: JSON.stringify({ status: 'ELIGIBLE', packageAmount: ch.packageAmount }),
+        newValue: JSON.stringify({
+          status: 'REWARD_DISTRIBUTED',
+          finalRewardAmount: finalRewardStr,
+          cycleCode: cycle.cycleCode,
+          deductFromPool: Boolean(input.deductFromPool),
+          transactionId: txn.id,
+          notes: cleanNote,
+        }),
+      });
+
+      return {
+        challengeId: ch.id,
+        userId: ch.userId,
+        cycleCode: cycle.cycleCode,
+        finalRewardAmount: finalRewardStr,
+        transactionId: txn.id,
+      };
+    });
+  }
+
+  /**
+   * Admin Manual Batch Payout: Distribute rewards manually across all currently ELIGIBLE Booster Pool achievers
+   * Supports either PACKAGE_CAP (pay each up to their package cap) or EQUAL_POOL (split a custom pool equally, capped by package)
+   */
+  async distributeManualBatch(input: {
+    mode: 'PACKAGE_CAP' | 'EQUAL_POOL';
+    customPoolAmount?: string;
+    deductFromPool?: boolean;
+    notes?: string;
+    adminUid: string;
+  }) {
+    await boosterRepository.ensureTables();
+    const now = new Date();
+    await this.expireOverdueChallenges(now);
+
+    const customPoolMicro =
+      input.mode === 'EQUAL_POOL' ? toMicroUnits((input.customPoolAmount || '').trim()) : 0n;
+    if (input.mode === 'EQUAL_POOL' && customPoolMicro <= 0n) {
+      throw new Error('Custom pool amount must be greater than 0 USDT.');
+    }
+
+    return db.transaction(async (tx) => {
+      let activeCycle = await boosterRepository.findOpenCycle(tx);
+      if (!activeCycle) {
+        activeCycle = await this.ensureOpenCycle(tx);
+      }
+      const lockedCycleRows = await tx
+        .select()
+        .from(boosterCycles)
+        .where(eq(boosterCycles.id, activeCycle.id))
+        .for('update');
+      const cycle = lockedCycleRows[0] || activeCycle;
+
+      const eligibleChallenges = await tx
+        .select()
+        .from(boosterChallenges)
+        .where(eq(boosterChallenges.status, 'ELIGIBLE'))
+        .orderBy(asc(boosterChallenges.eligibleAt), asc(boosterChallenges.createdAt))
+        .for('update');
+
+      if (eligibleChallenges.length === 0) {
+        throw new Error('No eligible Booster Pool achievers ready for manual distribution.');
+      }
+
+      const achieversCount = eligibleChallenges.length;
+      const equalShareMicro =
+        input.mode === 'EQUAL_POOL' ? customPoolMicro / BigInt(achieversCount) : 0n;
+      if (input.mode === 'EQUAL_POOL' && equalShareMicro <= 0n) {
+        throw new Error('Calculated equal share per achiever is less than 0.00000001 USDT.');
+      }
+
+      const plan = eligibleChallenges.map((ch) => {
+        const pkgCapMicro = toMicroUnits(ch.packageAmount);
+        const uncappedMicro = input.mode === 'EQUAL_POOL' ? equalShareMicro : pkgCapMicro;
+        const finalMicro = minMicro(uncappedMicro, pkgCapMicro);
+        const excessMicro = uncappedMicro > finalMicro ? uncappedMicro - finalMicro : 0n;
+        return { ch, pkgCapMicro, uncappedMicro, finalMicro, excessMicro };
+      });
+
+      const totalPaidMicro = plan.reduce((acc, item) => acc + item.finalMicro, 0n);
+      if (totalPaidMicro <= 0n) {
+        throw new Error('Total manual payout amount must be greater than 0 USDT.');
+      }
+
+      if (input.deductFromPool) {
+        const availPoolMicro = toMicroUnits(cycle.totalAvailablePool);
+        if (availPoolMicro < totalPaidMicro) {
+          throw new Error(
+            `Active Booster Pool balance ($${fromMicroUnits(availPoolMicro)}) is less than total payout ($${fromMicroUnits(totalPaidMicro)}).`
+          );
+        }
+        await tx
+          .update(boosterCycles)
+          .set({
+            totalAvailablePool: fromMicroUnits(availPoolMicro - totalPaidMicro),
+            totalDistributedAmount: fromMicroUnits(toMicroUnits(cycle.totalDistributedAmount) + totalPaidMicro),
+            updatedAt: now,
+          })
+          .where(eq(boosterCycles.id, cycle.id));
+      }
+
+      const cleanNote =
+        input.notes?.trim() ||
+        (input.mode === 'EQUAL_POOL'
+          ? `Manual Equal Pool Distribution ($${fromMicroUnits(customPoolMicro)})`
+          : 'Manual Package-Cap Batch Distribution');
+
+      const payouts: Array<{ userId: string; finalRewardAmount: string; transactionId: string }> = [];
+
+      for (const item of plan) {
+        if (item.finalMicro <= 0n) continue;
+        const { ch, pkgCapMicro, uncappedMicro, finalMicro, excessMicro } = item;
+
+        const walletRows = await tx
+          .select()
+          .from(wallets)
+          .where(eq(wallets.userId, ch.userId))
+          .for('update');
+        const wallet = walletRows[0];
+        if (!wallet) {
+          throw new Error(`Wallet missing for eligible user ${ch.userId}`);
+        }
+
+        const balBeforeMicro = toMicroUnits(wallet.availableBalance);
+        const balAfterMicro = balBeforeMicro + finalMicro;
+        const finalRewardStr = fromMicroUnits(finalMicro);
+
+        await tx
+          .update(wallets)
+          .set({
+            availableBalance: sql`${wallets.availableBalance} + ${finalRewardStr}`,
+            incentiveIncome: sql`${wallets.incentiveIncome} + ${finalRewardStr}`,
+            totalEarned: sql`${wallets.totalEarned} + ${finalRewardStr}`,
+            updatedAt: now,
+          })
+          .where(eq(wallets.id, wallet.id));
+
+        const txnRows = await tx
+          .insert(transactions)
+          .values({
+            userId: ch.userId,
+            walletId: wallet.id,
+            type: 'BOOSTER_INCOME',
+            referenceId: cycle.cycleCode,
+            status: 'COMPLETED',
+            description: `Booster Pool Reward (${cycle.cycleCode}): ${finalRewardStr} USDT — ${cleanNote}`,
+            amount: finalRewardStr,
+            balanceBefore: fromMicroUnits(balBeforeMicro),
+            balanceAfter: fromMicroUnits(balAfterMicro),
+            createdBy: input.adminUid,
+          })
+          .returning();
+        const txn = txnRows[0];
+
+        await tx.insert(incomeHistory).values({
+          userId: ch.userId,
+          walletId: wallet.id,
+          type: 'INCENTIVE',
+          amount: finalRewardStr,
+          description: `Booster Income Reward (${cycle.cycleCode})`,
+          transactionId: txn.id,
+        });
+
+        await tx.insert(boosterRewards).values({
+          cycleId: cycle.id,
+          userId: ch.userId,
+          challengeId: ch.id,
+          walletId: wallet.id,
+          packageCapAmount: fromMicroUnits(pkgCapMicro),
+          uncappedShareAmount: fromMicroUnits(uncappedMicro),
+          finalRewardAmount: finalRewardStr,
+          cappedExcessAmount: fromMicroUnits(excessMicro),
+          transactionId: txn.id,
+          distributedBy: input.adminUid,
+          distributedAt: now,
+        });
+
+        await tx
+          .update(boosterChallenges)
+          .set({
+            status: 'REWARD_DISTRIBUTED',
+            assignedCycleId: cycle.id,
+            finalRewardAmount: finalRewardStr,
+            rewardTransactionId: txn.id,
+            rewardedAt: now,
+            updatedAt: now,
+          })
+          .where(eq(boosterChallenges.id, ch.id));
+
+        await tx.insert(notifications).values({
+          userId: ch.userId,
+          message: JSON.stringify({
+            title: 'Booster Reward Distributed!',
+            description: `Congratulations! You received ${finalRewardStr} USDT from the Booster Pool (${cycle.cycleCode}).`,
+            icon: 'Award',
+            type: 'referral',
+          }),
+          priority: 'HIGH',
+        });
+
+        payouts.push({
+          userId: ch.userId,
+          finalRewardAmount: finalRewardStr,
+          transactionId: txn.id,
+        });
+      }
+
+      await tx.insert(auditLogs).values({
+        actorUid: input.adminUid,
+        action: 'BOOSTER_MANUAL_BATCH_DISTRIBUTED',
+        resource: `booster_cycles/${cycle.id}`,
+        newValue: JSON.stringify({
+          mode: input.mode,
+          achieversCount: payouts.length,
+          totalDistributedAmount: fromMicroUnits(totalPaidMicro),
+          deductFromPool: Boolean(input.deductFromPool),
+          cycleCode: cycle.cycleCode,
+          notes: cleanNote,
+        }),
+      });
+
+      return {
+        cycleCode: cycle.cycleCode,
+        achieversCount: payouts.length,
+        totalDistributedAmount: fromMicroUnits(totalPaidMicro),
+        payouts,
+      };
+    });
+  }
 }
 
 export const boosterService = new BoosterService();

@@ -855,4 +855,26 @@ router.post(
   adminController.addManualBoosterAchiever
 );
 
+/**
+ * @route POST /api/v1/admin/booster/challenges/:challengeId/distribute-manual
+ * @desc Manually distribute Booster reward to a specific ELIGIBLE achiever (capped at package amount)
+ */
+router.post(
+  '/booster/challenges/:challengeId/distribute-manual',
+  requireAuth,
+  requireRole([UserRole.ADMIN, UserRole.SUPERADMIN]),
+  adminController.distributeManualBoosterReward
+);
+
+/**
+ * @route POST /api/v1/admin/booster/achievers/distribute-manual
+ * @desc Manually distribute Booster rewards across all currently ELIGIBLE achievers
+ */
+router.post(
+  '/booster/achievers/distribute-manual',
+  requireAuth,
+  requireRole([UserRole.ADMIN, UserRole.SUPERADMIN]),
+  adminController.distributeManualBoosterBatch
+);
+
 export default router;

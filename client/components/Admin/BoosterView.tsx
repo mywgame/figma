@@ -20,6 +20,7 @@ import {
   Layers,
   UserPlus,
   X,
+  Gift,
 } from 'lucide-react';
 import { Card } from '../ui/index.ts';
 import { ThemeTokens } from '../ui/themeTokens.ts';
@@ -71,6 +72,19 @@ export const BoosterView: React.FC<AdminBoosterViewProps> = ({ t, isDark }) => {
   const [manualNotes, setManualNotes] = useState('');
   const [manualError, setManualError] = useState<string | null>(null);
   const [isAddingManual, setIsAddingManual] = useState(false);
+
+  // Manual Reward Distribution Modal state
+  const [showManualPayoutModal, setShowManualPayoutModal] = useState(false);
+  const [payoutMode, setPayoutMode] = useState<'SINGLE' | 'BATCH_CAP' | 'BATCH_POOL'>('SINGLE');
+  const [eligibleAchieversList, setEligibleAchieversList] = useState<any[]>([]);
+  const [eligibleListLoading, setEligibleListLoading] = useState(false);
+  const [selectedPayoutChallengeId, setSelectedPayoutChallengeId] = useState('');
+  const [manualRewardAmount, setManualRewardAmount] = useState('');
+  const [customBatchPoolAmount, setCustomBatchPoolAmount] = useState('');
+  const [deductFromPool, setDeductFromPool] = useState(false);
+  const [payoutNote, setPayoutNote] = useState('');
+  const [payoutError, setPayoutError] = useState<string | null>(null);
+  const [isPayingManual, setIsPayingManual] = useState(false);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -159,6 +173,125 @@ export const BoosterView: React.FC<AdminBoosterViewProps> = ({ t, isDark }) => {
       setManualError(err.message || 'Failed to add Booster achiever.');
     } finally {
       setIsAddingManual(false);
+    }
+  };
+
+  const openManualPayoutModal = async (prefillChallenge?: any) => {
+    setPayoutError(null);
+    setDeductFromPool(false);
+    setPayoutNote('');
+    setCustomBatchPoolAmount('');
+    setShowManualPayoutModal(true);
+
+    if (prefillChallenge) {
+      setPayoutMode('SINGLE');
+      setSelectedPayoutChallengeId(prefillChallenge.id);
+      const capNum = parseFloat(prefillChallenge.packageAmount || '0');
+      setManualRewardAmount(capNum > 0 ? String(capNum) : '');
+    } else {
+      setPayoutMode('SINGLE');
+      setSelectedPayoutChallengeId('');
+      setManualRewardAmount('');
+    }
+
+    setEligibleListLoading(true);
+    try {
+      const res = await api.getAdminBoosterChallenges({ status: 'ELIGIBLE', page: 1, limit: 100 });
+      if (res.success && Array.isArray(res.data?.items)) {
+        const list = res.data.items;
+        setEligibleAchieversList(list);
+        if (!prefillChallenge && list.length > 0) {
+          setSelectedPayoutChallengeId(list[0].id);
+          const capNum = parseFloat(list[0].packageAmount || '0');
+          setManualRewardAmount(capNum > 0 ? String(capNum) : '');
+        }
+      }
+    } catch {
+      // Fallback gracefully if list fails
+    } finally {
+      setEligibleListLoading(false);
+    }
+  };
+
+  const handleSelectPayoutAchiever = (challengeId: string) => {
+    setSelectedPayoutChallengeId(challengeId);
+    const found = eligibleAchieversList.find((c) => c.id === challengeId);
+    if (found) {
+      const capNum = parseFloat(found.packageAmount || '0');
+      setManualRewardAmount(capNum > 0 ? String(capNum) : '');
+    }
+    setPayoutError(null);
+  };
+
+  const handleSubmitManualPayout = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPayoutError(null);
+
+    if (payoutMode === 'SINGLE') {
+      if (!selectedPayoutChallengeId) {
+        setPayoutError('Please select an Eligible Booster Achiever.');
+        return;
+      }
+      const amt = parseFloat(manualRewardAmount);
+      if (isNaN(amt) || amt <= 0) {
+        setPayoutError('Please enter a valid positive reward amount in USDT.');
+        return;
+      }
+      setIsPayingManual(true);
+      try {
+        const res = await api.distributeManualAdminBoosterReward(selectedPayoutChallengeId, {
+          rewardAmount: manualRewardAmount.trim(),
+          deductFromPool,
+          notes: payoutNote.trim() || undefined,
+        });
+        if (res.success && res.data) {
+          setShowManualPayoutModal(false);
+          setPreviewData(null);
+          showToast(
+            `Distributed ${formatUsd(res.data.finalRewardAmount)} Booster reward (${res.data.cycleCode}).`
+          );
+          await loadAll();
+        } else {
+          setPayoutError(res.error?.message || 'Failed to distribute manual reward.');
+        }
+      } catch (err: any) {
+        setPayoutError(err.message || 'Error distributing manual reward.');
+      } finally {
+        setIsPayingManual(false);
+      }
+      return;
+    }
+
+    if (payoutMode === 'BATCH_POOL') {
+      const poolAmt = parseFloat(customBatchPoolAmount);
+      if (isNaN(poolAmt) || poolAmt <= 0) {
+        setPayoutError('Please enter a valid positive custom pool amount in USDT.');
+        return;
+      }
+    }
+
+    setIsPayingManual(true);
+    try {
+      const res = await api.distributeManualAdminBoosterBatch({
+        mode: payoutMode === 'BATCH_POOL' ? 'EQUAL_POOL' : 'PACKAGE_CAP',
+        customPoolAmount: payoutMode === 'BATCH_POOL' ? customBatchPoolAmount.trim() : undefined,
+        deductFromPool,
+        notes: payoutNote.trim() || undefined,
+      });
+      if (res.success && res.data) {
+        setShowManualPayoutModal(false);
+        setPreviewData(null);
+        showToast(
+          `Manually distributed ${formatUsd(res.data.totalDistributedAmount)} across ${res.data.achieversCount} achiever(s).`
+        );
+        await loadAll();
+      } else {
+        setPayoutError(res.error?.message || 'Failed to execute batch manual distribution.');
+      }
+    } catch (err: any) {
+      setPayoutError(err.message || 'Error executing batch manual distribution.');
+    } finally {
+      setIsPayingManual(false);
     }
   };
 
@@ -289,6 +422,13 @@ export const BoosterView: React.FC<AdminBoosterViewProps> = ({ t, isDark }) => {
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>Add Achiever Manually</span>
+          </button>
+          <button
+            onClick={() => openManualPayoutModal()}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold cursor-pointer"
+          >
+            <Gift className="w-3.5 h-3.5" />
+            <span>Distribute Manual Reward</span>
           </button>
           {activeCycle && (
             <button
@@ -593,6 +733,15 @@ export const BoosterView: React.FC<AdminBoosterViewProps> = ({ t, isDark }) => {
                             title="Mark Eligible in Booster Pool"
                           >
                             + Pool
+                          </button>
+                        )}
+                        {ch.status === 'ELIGIBLE' && (
+                          <button
+                            onClick={() => openManualPayoutModal(ch)}
+                            className="px-2 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 border border-amber-500/30 text-[10px] font-bold cursor-pointer whitespace-nowrap"
+                            title="Manually distribute Booster reward to this achiever"
+                          >
+                            Pay Reward
                           </button>
                         )}
                       </div>
@@ -911,6 +1060,260 @@ export const BoosterView: React.FC<AdminBoosterViewProps> = ({ t, isDark }) => {
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   <span>{isAddingManual ? 'Adding...' : 'Add to Booster Pool'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showManualPayoutModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div
+            className={`w-full max-w-xl rounded-2xl border shadow-2xl overflow-hidden ${
+              isDark ? 'bg-[#0d112b] border-white/10 text-white' : 'bg-white border-gray-200 text-gray-900'
+            }`}
+          >
+            <div className={`flex items-center justify-between px-5 py-4 border-b ${t.sep}`}>
+              <div>
+                <h3 className={`text-base font-display font-bold ${t.text}`}>
+                  Distribute Manual Booster Reward
+                </h3>
+                <p className={`text-xs mt-0.5 ${t.textMuted}`}>
+                  Credit Booster Pool achiever wallets directly (strictly capped at each user&apos;s package amount)
+                </p>
+              </div>
+              <button
+                onClick={() => setShowManualPayoutModal(false)}
+                className={`p-1.5 rounded-lg hover:bg-white/10 cursor-pointer ${t.textMuted}`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitManualPayout} className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
+              {/* Distribution Mode Selector */}
+              <div className={`grid grid-cols-3 gap-1.5 p-1 rounded-xl border ${t.sep} ${isDark ? 'bg-white/5' : 'bg-gray-100'}`}>
+                {[
+                  { id: 'SINGLE' as const, label: 'Single Achiever' },
+                  { id: 'BATCH_CAP' as const, label: 'All (Package Cap)' },
+                  { id: 'BATCH_POOL' as const, label: 'All (Custom Pool)' },
+                ].map((m) => (
+                  <button
+                    type="button"
+                    key={m.id}
+                    onClick={() => {
+                      setPayoutMode(m.id);
+                      setPayoutError(null);
+                    }}
+                    className={`px-2.5 py-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                      payoutMode === m.id
+                        ? isDark
+                          ? 'bg-amber-600 text-white'
+                          : 'bg-white text-gray-900 shadow-xs'
+                        : t.textSub
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              {eligibleListLoading ? (
+                <div className={`py-6 text-center text-xs ${t.textMuted}`}>
+                  Loading Eligible Booster Achievers...
+                </div>
+              ) : eligibleAchieversList.length === 0 ? (
+                <div className="px-4 py-5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-400 text-xs text-center">
+                  No ELIGIBLE Booster Pool achievers found right now. First qualify or add an achiever using &quot;Add Achiever Manually&quot;.
+                </div>
+              ) : payoutMode === 'SINGLE' ? (
+                (() => {
+                  const selectedAch = eligibleAchieversList.find((c) => c.id === selectedPayoutChallengeId);
+                  const maxCap = selectedAch ? parseFloat(selectedAch.packageAmount || '0') : 0;
+                  return (
+                    <div className="space-y-4">
+                      <div className="space-y-1.5">
+                        <label className={`block text-xs font-semibold ${t.textSub}`}>
+                          Select Eligible Achiever ({eligibleAchieversList.length}) *
+                        </label>
+                        <select
+                          value={selectedPayoutChallengeId}
+                          onChange={(e) => handleSelectPayoutAchiever(e.target.value)}
+                          className={`w-full px-3 py-2.5 rounded-xl border text-xs font-semibold focus:outline-none ${
+                            isDark ? 'bg-[#080b1f] border-white/10 text-white' : 'bg-gray-50 border-gray-200 text-gray-900'
+                          }`}
+                        >
+                          {eligibleAchieversList.map((ach) => (
+                            <option key={ach.id} value={ach.id}>
+                              {ach.name || ach.username || ach.displayId} ({ach.displayId}) — Max Cap: {formatUsd(ach.packageAmount)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className={`block text-xs font-semibold ${t.textSub}`}>
+                            Reward Amount (USDT) *
+                          </label>
+                          {selectedAch && (
+                            <button
+                              type="button"
+                              onClick={() => setManualRewardAmount(String(maxCap))}
+                              className="text-[11px] font-semibold text-amber-500 hover:text-amber-400 cursor-pointer"
+                            >
+                              Use Full Cap ({formatUsd(maxCap)})
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          max={maxCap > 0 ? maxCap : undefined}
+                          required
+                          value={manualRewardAmount}
+                          onChange={(e) => setManualRewardAmount(e.target.value)}
+                          placeholder="e.g. 100"
+                          className={`w-full px-3 py-2.5 rounded-xl border text-xs font-mono font-bold focus:outline-none ${
+                            isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-gray-50 border-gray-200 text-gray-900'
+                          }`}
+                        />
+                        {selectedAch && (
+                          <p className={`text-[11px] ${t.textMuted}`}>
+                            Package Cap limit: <strong className={t.text}>{formatUsd(selectedAch.packageAmount)}</strong> (reward cannot exceed user&apos;s package).
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : (
+                (() => {
+                  const count = eligibleAchieversList.length;
+                  const customPoolNum = parseFloat(customBatchPoolAmount || '0') || 0;
+                  const equalShare = payoutMode === 'BATCH_POOL' && count > 0 ? customPoolNum / count : 0;
+                  const previewRows = eligibleAchieversList.map((ach) => {
+                    const cap = parseFloat(ach.packageAmount || '0') || 0;
+                    const rawShare = payoutMode === 'BATCH_POOL' ? equalShare : cap;
+                    const finalPay = Math.min(rawShare, cap);
+                    return { ...ach, cap, finalPay };
+                  });
+                  const totalPay = previewRows.reduce((s, r) => s + r.finalPay, 0);
+
+                  return (
+                    <div className="space-y-3">
+                      {payoutMode === 'BATCH_POOL' && (
+                        <div className="space-y-1.5">
+                          <label className={`block text-xs font-semibold ${t.textSub}`}>
+                            Custom Pool Amount to Distribute Equally (USDT) *
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0.01"
+                            required
+                            value={customBatchPoolAmount}
+                            onChange={(e) => setCustomBatchPoolAmount(e.target.value)}
+                            placeholder="e.g. 1000"
+                            className={`w-full px-3 py-2 rounded-xl border text-xs font-mono font-bold focus:outline-none ${
+                              isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-gray-50 border-gray-200 text-gray-900'
+                            }`}
+                          />
+                        </div>
+                      )}
+
+                      <div className={`rounded-xl border divide-y max-h-48 overflow-y-auto ${t.sep}`}>
+                        {previewRows.map((row) => (
+                          <div key={row.id} className="px-3 py-2 flex items-center justify-between text-xs">
+                            <div className="min-w-0">
+                              <div className={`font-semibold truncate ${t.text}`}>
+                                {row.name || row.username || row.displayId}{' '}
+                                <span className={`font-mono text-[11px] ${t.textMuted}`}>({row.displayId})</span>
+                              </div>
+                              <div className={`text-[11px] ${t.textMuted}`}>Cap: {formatUsd(row.cap)}</div>
+                            </div>
+                            <span className="font-mono font-bold text-emerald-500 shrink-0 ml-2">
+                              +{formatUsd(row.finalPay)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs pt-1">
+                        <span className={t.textSub}>
+                          Total Payout across <strong>{count}</strong> achiever(s):
+                        </span>
+                        <span className="font-mono font-bold text-emerald-500 text-sm">
+                          {formatUsd(totalPay)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()
+              )}
+
+              {eligibleAchieversList.length > 0 && (
+                <>
+                  {activeCycle && parseFloat(activeCycle.totalAvailablePool || '0') > 0 && (
+                    <label className={`flex items-center gap-2 text-xs cursor-pointer select-none ${t.textSub}`}>
+                      <input
+                        type="checkbox"
+                        checked={deductFromPool}
+                        onChange={(e) => setDeductFromPool(e.target.checked)}
+                        className="rounded border-gray-400"
+                      />
+                      <span>
+                        Deduct payout from Active Booster Pool ({formatUsd(activeCycle.totalAvailablePool)})
+                      </span>
+                    </label>
+                  )}
+
+                  <div className="space-y-1">
+                    <label className={`block text-xs font-semibold ${t.textSub}`}>
+                      Payout Note (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={payoutNote}
+                      onChange={(e) => setPayoutNote(e.target.value)}
+                      placeholder="Manual Booster Pool reward settlement"
+                      className={`w-full px-3 py-2 rounded-xl border text-xs focus:outline-none ${
+                        isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-gray-50 border-gray-200 text-gray-900'
+                      }`}
+                    />
+                  </div>
+                </>
+              )}
+
+              {payoutError && (
+                <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-400 text-xs font-medium">
+                  {payoutError}
+                </div>
+              )}
+
+              <div className={`flex items-center justify-end gap-2 pt-3 border-t ${t.sep}`}>
+                <button
+                  type="button"
+                  onClick={() => setShowManualPayoutModal(false)}
+                  className={`px-4 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${t.sep} ${t.textSub}`}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isPayingManual || eligibleAchieversList.length === 0}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>
+                    {isPayingManual
+                      ? 'Distributing...'
+                      : payoutMode === 'SINGLE'
+                        ? 'Confirm & Credit Reward'
+                        : 'Confirm & Distribute All'}
+                  </span>
                 </button>
               </div>
             </form>

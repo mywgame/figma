@@ -1925,6 +1925,58 @@ export class AdminController {
       next(error);
     }
   }
+
+  /**
+   * POST Manually distribute a Booster reward to a single ELIGIBLE achiever
+   */
+  async distributeManualBoosterReward(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) {
+        throw new ApiError(401, 'Authentication credentials required', 'UNAUTHORIZED');
+      }
+      const { challengeId } = req.params;
+      const { rewardAmount, deductFromPool, notes } = req.body || {};
+      if (!rewardAmount || isNaN(Number(rewardAmount)) || Number(rewardAmount) <= 0) {
+        throw new ApiError(400, 'A valid positive rewardAmount in USDT is required.', 'VALIDATION_ERROR');
+      }
+      const result = await boosterService.distributeManualReward({
+        challengeId,
+        rewardAmount: String(rewardAmount),
+        deductFromPool: Boolean(deductFromPool),
+        notes: typeof notes === 'string' ? notes : undefined,
+        adminUid: req.user.uid,
+      });
+      return sendSuccess(res, result, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST Manually distribute Booster rewards across all currently ELIGIBLE achievers
+   */
+  async distributeManualBoosterBatch(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) {
+        throw new ApiError(401, 'Authentication credentials required', 'UNAUTHORIZED');
+      }
+      const { mode, customPoolAmount, deductFromPool, notes } = req.body || {};
+      const resolvedMode = mode === 'EQUAL_POOL' ? 'EQUAL_POOL' : 'PACKAGE_CAP';
+      const result = await boosterService.distributeManualBatch({
+        mode: resolvedMode,
+        customPoolAmount:
+          customPoolAmount !== undefined && customPoolAmount !== null
+            ? String(customPoolAmount)
+            : undefined,
+        deductFromPool: Boolean(deductFromPool),
+        notes: typeof notes === 'string' ? notes : undefined,
+        adminUid: req.user.uid,
+      });
+      return sendSuccess(res, result, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 export const adminController = new AdminController();

@@ -975,6 +975,32 @@ class ApiService {
   }): Promise<ApiResponse<any>> {
     return this.post<any>('/admin/booster/achievers/manual', payload);
   }
+
+  /**
+   * Admin: Manually distribute a Booster reward to a single ELIGIBLE achiever
+   */
+  async distributeManualAdminBoosterReward(
+    challengeId: string,
+    payload: {
+      rewardAmount: string;
+      deductFromPool?: boolean;
+      notes?: string;
+    }
+  ): Promise<ApiResponse<any>> {
+    return this.post<any>(`/admin/booster/challenges/${challengeId}/distribute-manual`, payload);
+  }
+
+  /**
+   * Admin: Manually distribute Booster rewards across all currently ELIGIBLE achievers
+   */
+  async distributeManualAdminBoosterBatch(payload: {
+    mode: 'PACKAGE_CAP' | 'EQUAL_POOL';
+    customPoolAmount?: string;
+    deductFromPool?: boolean;
+    notes?: string;
+  }): Promise<ApiResponse<any>> {
+    return this.post<any>('/admin/booster/achievers/distribute-manual', payload);
+  }
 }
 
 export const api = new ApiService();
