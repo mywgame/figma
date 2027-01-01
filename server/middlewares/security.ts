@@ -61,6 +61,7 @@ export const corsMiddleware = (req: Request, res: Response, next: NextFunction) 
     origin.endsWith('.vercel.app') ||
     origin.endsWith('.run.app') ||
     origin.endsWith('.onrender.com') ||
+    origin.endsWith('.fly.dev') ||
     process.env.NODE_ENV !== 'production';
 
   // Always set Vary: Origin to prevent CDN / Cloudflare caching of cross-origin headers

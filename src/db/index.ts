@@ -30,7 +30,7 @@ export const createPool = () => {
       connectionTimeoutMillis: 15000,
       idleTimeoutMillis: 10000, // Terminate idle pool connections after 10s so Neon compute can scale-to-zero
       max: parseInt(process.env.DB_POOL_MAX || '10', 10),
-      ssl: connectionString.includes('neon.tech') || connectionString.includes('sslmode=require') || connectionString.includes('railway') || connectionString.includes('rlwy.net') || process.env.DATABASE_SSL === 'true'
+      ssl: connectionString.includes('neon.tech') || connectionString.includes('sslmode=require') || connectionString.includes('render.com') || connectionString.includes('railway') || connectionString.includes('rlwy.net') || process.env.DATABASE_SSL === 'true'
         ? { rejectUnauthorized: false }
         : undefined,
     });
@@ -50,7 +50,9 @@ export const createPool = () => {
     connectionTimeoutMillis: 15000,
     idleTimeoutMillis: 10000,
     max: parseInt(process.env.DB_POOL_MAX || '10', 10),
-    ssl: cleanHost?.includes('neon.tech') ? { rejectUnauthorized: false } : undefined,
+    ssl: cleanHost?.includes('neon.tech') || cleanHost?.includes('render.com') || process.env.DATABASE_SSL === 'true'
+      ? { rejectUnauthorized: false }
+      : undefined,
   });
 };
 

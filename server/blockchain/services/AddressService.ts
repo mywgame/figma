@@ -8,7 +8,6 @@ import { db } from '../../../src/db/index.ts';
 import { depositAddressRepository } from '../../repositories/depositAddressRepository.ts';
 import { BlockchainProvider } from '../interfaces/BlockchainProvider.ts';
 import { activeBlockchainProvider } from '../providers/index.ts';
-import { cleanEnv } from '../../utils/envUtils.ts';
 
 export class AddressService {
   constructor(private readonly provider: BlockchainProvider = activeBlockchainProvider) {}
@@ -71,21 +70,6 @@ export class AddressService {
       throw error;
     }
 
-    // 5. Create webhook subscription for this saved permanent address
-    // If subscription fails, delete the DB record and throw error to keep DB strictly synced with Tatum
-    const webhookUrl = cleanEnv(process.env.TATUM_WEBHOOK_URL) || 'https://figma-metafirm.up.railway.app/api/v1/webhooks/tatum';
-    if (this.provider.subscribeAddress) {
-      try {
-        await this.provider.subscribeAddress(network, address, webhookUrl);
-      } catch (subErr: any) {
-        console.error(`[AddressService] Subscription failed for address ${address}. Rolling back database record...`);
-        if (newAddress && newAddress.id) {
-          await depositAddressRepository.deleteDepositAddress(newAddress.id);
-        }
-        throw subErr;
-      }
-    }
-
     return newAddress;
   }
 
@@ -146,20 +130,6 @@ export class AddressService {
 
       return created;
     });
-
-    // Subscribe the new address for webhook-based deposit detection (legacy Tatum path),
-    // same as normal registration. If this fails, we do NOT roll back the rotation itself
-    // (the address is already correctly active in the DB and valid on-chain) — we simply
-    // log it, consistent with how getOrCreateDepositAddress treats this as best-effort
-    // for the RPC-primary architecture.
-    const webhookUrl = cleanEnv(process.env.TATUM_WEBHOOK_URL) || 'https://figma-metafirm.up.railway.app/api/v1/webhooks/tatum';
-    if (this.provider.subscribeAddress) {
-      try {
-        await this.provider.subscribeAddress(network, address, webhookUrl);
-      } catch (subErr: any) {
-        console.error(`[AddressService] Webhook subscription failed for rotated address ${address}:`, subErr.message);
-      }
-    }
 
     return { previousAddress: previous, newAddress };
   }

@@ -8,8 +8,10 @@ dotenv.config();
 
 import { cleanEnv, cleanEnvOrNull } from '../utils/envUtils.ts';
 
+const parsedPort = parseInt(cleanEnv(process.env.PORT), 10);
+
 export const config = {
-  port: 3000,
+  port: Number.isFinite(parsedPort) && parsedPort > 0 && parsedPort <= 65535 ? parsedPort : 3000,
   nodeEnv: cleanEnv(process.env.NODE_ENV) || 'development',
   clientUrl: cleanEnv(process.env.CLIENT_URL) || 'http://localhost:3000',
   jwt: {

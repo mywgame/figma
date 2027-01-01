@@ -192,6 +192,30 @@ export class SweepExecutionService {
 
     const addr = addressRecord[0];
 
+    // Prevent concurrent or duplicate in-flight gas sweep jobs for the same address
+    const activeGasJobs = await db
+      .select({ id: treasurySweepJobs.id, status: treasurySweepJobs.status })
+      .from(treasurySweepJobs)
+      .where(
+        and(
+          eq(treasurySweepJobs.sourceAddress, addr.address),
+          eq(treasurySweepJobs.network, addr.network),
+          eq(treasurySweepJobs.sweepType, 'USER_GAS_TO_HOT'),
+          or(
+            eq(treasurySweepJobs.status, 'PENDING'),
+            eq(treasurySweepJobs.status, 'IN_PROGRESS'),
+            eq(treasurySweepJobs.status, 'AWAITING_CONFIRMATION')
+          )
+        )
+      )
+      .limit(1);
+
+    if (activeGasJobs.length > 0) {
+      throw new Error(
+        `A gas collection job (${activeGasJobs[0].status}) is already in progress for ${addr.address}.`
+      );
+    }
+
     // Fetch real-time on-chain native gas balance
     const nativeBalStr = await this.provider.getNativeBalance(addr.network, addr.address);
     const nativeBalFloat = parseFloat(nativeBalStr || '0');
@@ -211,7 +235,16 @@ export class SweepExecutionService {
       );
     }
 
-    // Collect all available native gas without any arbitrary minimum limit
+    if (addr.derivationIndex === null || addr.derivationIndex === undefined) {
+      throw new Error(`Deposit address ${addr.address} does not have a derivation index assigned.`);
+    }
+
+    const providerWithNative = this.provider as any;
+    if (typeof providerWithNative.broadcastNativeTransaction !== 'function') {
+      throw new Error(`Native gas collection is not supported by active provider for ${addr.network}.`);
+    }
+
+    // Collect all available native gas/dust (provider automatically deducts minimal network tx fee)
     const amountStr = cleanNetwork.includes('TRC20') || cleanNetwork.includes('TRON')
       ? nativeBalFloat.toFixed(6)
       : nativeBalFloat.toFixed(8);
@@ -242,23 +275,14 @@ export class SweepExecutionService {
         .set({ status: 'IN_PROGRESS', updatedAt: new Date() })
         .where(eq(treasurySweepJobs.id, jobId));
 
-      if (addr.derivationIndex === null || addr.derivationIndex === undefined) {
-        throw new Error(`Deposit address ${addr.address} does not have a derivation index assigned.`);
-      }
-
       const childPrivateKey = await keyManager.derivePrivateKey(addr.network, addr.derivationIndex);
 
-      const providerWithNative = this.provider as any;
-      if (typeof providerWithNative.broadcastNativeTransaction === 'function') {
-        txHash = await providerWithNative.broadcastNativeTransaction(
-          addr.network,
-          activeHotAddress,
-          amountStr,
-          childPrivateKey
-        );
-      } else {
-        txHash = await this.provider.fundGas(addr.network, activeHotAddress, amountStr);
-      }
+      txHash = await providerWithNative.broadcastNativeTransaction(
+        addr.network,
+        activeHotAddress,
+        amountStr,
+        childPrivateKey
+      );
 
       await db
         .update(treasurySweepJobs)
@@ -293,6 +317,27 @@ export class SweepExecutionService {
       };
     } catch (err: any) {
       logger.error(`[SweepExecutionService] Gas sweep failed to broadcast for address ${addr.address}:`, err.message);
+
+      if (txHash) {
+        await db
+          .update(treasurySweepJobs)
+          .set({
+            status: 'AWAITING_CONFIRMATION',
+            txHash,
+            errorMessage: err.message,
+            updatedAt: new Date(),
+          })
+          .where(eq(treasurySweepJobs.id, jobId));
+
+        return {
+          success: true,
+          jobId,
+          txHash,
+          amount: amountStr,
+          gasSymbol,
+          awaitingConfirmation: true,
+        };
+      }
 
       await db
         .update(treasurySweepJobs)
@@ -374,10 +419,25 @@ export class SweepExecutionService {
    */
   private async finalizeJobSuccess(job: typeof treasurySweepJobs.$inferSelect): Promise<void> {
     if (job.sweepType === 'USER_GAS_TO_HOT') {
-      await db
-        .update(treasurySweepJobs)
-        .set({ status: 'COMPLETED', errorMessage: null, updatedAt: new Date() })
-        .where(and(eq(treasurySweepJobs.id, job.id), eq(treasurySweepJobs.status, 'AWAITING_CONFIRMATION')));
+      let updatedNativeBalance = '0.00000000';
+      try {
+        const liveBal = await this.provider.getNativeBalance(job.network, job.sourceAddress);
+        if (liveBal) updatedNativeBalance = liveBal;
+      } catch {
+        // Fallback to zero if RPC lookup momentarily fails after confirmation
+      }
+
+      await db.transaction(async (tx) => {
+        await tx
+          .update(treasurySweepJobs)
+          .set({ status: 'COMPLETED', errorMessage: null, updatedAt: new Date() })
+          .where(and(eq(treasurySweepJobs.id, job.id), eq(treasurySweepJobs.status, 'AWAITING_CONFIRMATION')));
+
+        await tx
+          .update(depositAddresses)
+          .set({ nativeBalance: updatedNativeBalance, updatedAt: new Date() })
+          .where(and(eq(depositAddresses.address, job.sourceAddress), eq(depositAddresses.network, job.network)));
+      });
 
       logger.info(`[SweepExecutionService] Gas sweep job ${job.id} CONFIRMED on-chain and COMPLETED. TxHash: ${job.txHash}`);
 

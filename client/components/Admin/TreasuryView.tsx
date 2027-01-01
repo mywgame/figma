@@ -24,7 +24,8 @@ import {
   Trash2,
   Settings,
   HelpCircle,
-  TrendingDown
+  TrendingDown,
+  Fuel
 } from 'lucide-react';
 import { Card, Badge, Button } from '../ui/index.ts';
 import { ThemeTokens } from '../ui/themeTokens.ts';
@@ -60,6 +61,8 @@ interface DepositAddress {
   network: string;
   address: string;
   onChainBalance: string;
+  nativeGasBalance?: string;
+  nativeBalance?: string;
 }
 
 interface SweepQueueItem {
@@ -121,8 +124,11 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ t, isDark }) => {
   // Processing indicators
   const [savingConfig, setSavingConfig] = useState(false);
   const [bulkSweeping, setBulkSweeping] = useState(false);
+  const [collectingAllGas, setCollectingAllGas] = useState(false);
+  const [confirmCollectAllGas, setConfirmCollectAllGas] = useState(false);
   const [coldSweeping, setColdSweeping] = useState(false);
   const [sweepingAddressId, setSweepingAddressId] = useState<string | null>(null);
+  const [collectingGasAddressId, setCollectingGasAddressId] = useState<string | null>(null);
   const [retryingJobId, setRetryingJobId] = useState<string | null>(null);
   const [copiedText, setCopiedText] = useState<string | null>(null);
 
@@ -196,6 +202,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ t, isDark }) => {
   useEffect(() => {
     refreshAll(false);
     setSelectedQueueIds([]);
+    setConfirmCollectAllGas(false);
   }, [selectedNetwork]);
 
   const handleCopy = (text: string, label: string) => {
@@ -295,6 +302,65 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ t, isDark }) => {
       showFeedback(null, err.message);
     } finally {
       setBulkSweeping(false);
+    }
+  };
+
+  // 4b. Collect Native Gas / Dust from Single User Deposit Address
+  const handleCollectAddressGas = async (addressId: string) => {
+    try {
+      setCollectingGasAddressId(addressId);
+      const res = await api.sweepUserNativeGas(addressId);
+      if (!res.success) throw new Error(res.error?.message || 'Gas collection failed.');
+
+      const sym = res.data?.gasSymbol || (selectedNetwork === 'USDT_BEP20' ? 'BNB' : selectedNetwork === 'USDT_POLYGON' ? 'POL' : 'TRX');
+      showFeedback(
+        `Gas/dust collection (${res.data?.amount || ''} ${sym}) broadcasted to Hot Wallet. TxHash: ${res.data?.txHash || 'Submitted'}`,
+        null
+      );
+      refreshAll();
+    } catch (err: any) {
+      showFeedback(null, err.message);
+    } finally {
+      setCollectingGasAddressId(null);
+    }
+  };
+
+  // 4c. Bulk Collect Native Gas / Dust from All User Deposit Addresses
+  const handleCollectAllGas = async () => {
+    try {
+      setCollectingAllGas(true);
+      setConfirmCollectAllGas(false);
+      const res = await api.sweepAllUserNativeGas(selectedNetwork);
+      if (!res.success) throw new Error(res.error?.message || 'Bulk gas collection failed.');
+
+      const summary = res.data?.summary;
+      const broadcasted = summary?.broadcastedCount ?? (res.data?.results?.filter((r: any) => r.success).length || 0);
+      const skippedDust = summary?.skippedDustCount ?? 0;
+      const failed = summary?.failedCount ?? 0;
+      const sym = selectedNetwork === 'USDT_BEP20' ? 'BNB' : selectedNetwork === 'USDT_POLYGON' ? 'POL' : 'TRX';
+
+      if (broadcasted === 0 && skippedDust > 0) {
+        showFeedback(
+          null,
+          `No collectible ${sym} found: ${skippedDust} address(es) hold dust below the minimum network transaction fee.`
+        );
+      } else if (broadcasted === 0) {
+        showFeedback(`Checked user wallets on ${selectedNetwork.replace('USDT_', '')}: no collectible ${sym} gas/dust found.`, null);
+      } else {
+        const extra = [
+          skippedDust > 0 ? `${skippedDust} dust-below-fee skipped` : '',
+          failed > 0 ? `${failed} failed` : '',
+        ].filter(Boolean).join(', ');
+        showFeedback(
+          `Collected ${sym} gas/dust from ${broadcasted} wallet(s) — awaiting on-chain confirmation.${extra ? ` (${extra})` : ''}`,
+          null
+        );
+      }
+      refreshAll();
+    } catch (err: any) {
+      showFeedback(null, err.message);
+    } finally {
+      setCollectingAllGas(false);
     }
   };
 
@@ -720,6 +786,56 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ t, isDark }) => {
                     </div>
                   </div>
 
+                  {/* Collect Gas Fee / Dust Action */}
+                  <div className={`p-4 rounded-xl border transition-all ${
+                    isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-gray-50/90 border-gray-200'
+                  }`}>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <span className="text-xs font-bold flex items-center gap-1.5 text-gray-900 dark:text-white">
+                          <Fuel className="w-3.5 h-3.5 text-cyan-500" />
+                          Collect Gas Fee / Dust (All Wallets)
+                        </span>
+                        <span className="text-xs text-gray-600 dark:text-gray-300 mt-1 block font-medium">
+                          Reclaim unused native gas ({parseFloat(totalUserGas || '0').toFixed(6)}{' '}
+                          {selectedNetwork === 'USDT_BEP20' ? 'BNB' : selectedNetwork === 'USDT_POLYGON' ? 'POL' : 'TRX'}) from user deposit wallets back to the Hot Wallet (minimal network tx fee auto-deducted).
+                        </span>
+                      </div>
+
+                      {confirmCollectAllGas ? (
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={handleCollectAllGas}
+                            disabled={collectingAllGas}
+                            className="bg-cyan-600 hover:bg-cyan-500 text-white px-3 py-2 rounded-xl text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-40"
+                          >
+                            {collectingAllGas ? 'Collecting...' : 'Confirm Collect'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmCollectAllGas(false)}
+                            disabled={collectingAllGas}
+                            className={`px-3 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                              isDark ? 'border-slate-700 text-slate-300 hover:bg-slate-800' : 'border-gray-300 text-gray-700 hover:bg-gray-100'
+                            }`}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmCollectAllGas(true)}
+                          disabled={collectingAllGas || parseFloat(totalUserGas || '0') <= 0}
+                          className="bg-cyan-600 hover:bg-cyan-500 text-white px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 disabled:opacity-40 shadow-xs transition-colors cursor-pointer"
+                        >
+                          {collectingAllGas ? 'Collecting...' : 'Collect All Gas'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
                   {/* Sweep Hot to Cold form */}
                   <form onSubmit={handleSweepHotToCold} className={`p-4 rounded-xl border transition-all ${
                     isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-gray-50/90 border-gray-200'
@@ -790,9 +906,12 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ t, isDark }) => {
           <PermanentAddressesTable
             t={t}
             isDark={isDark}
+            selectedNetwork={selectedNetwork}
             depositAddresses={depositAddresses}
             handleSweepAddress={handleSweepAddress}
             sweepingAddressId={sweepingAddressId}
+            handleCollectAddressGas={handleCollectAddressGas}
+            collectingGasAddressId={collectingGasAddressId}
           />
 
           {/* Sweep History & Job Logs */}

@@ -7,7 +7,6 @@ import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import cookieParser from 'cookie-parser';
-import { createServer as createViteServer } from 'vite';
 import { config } from './server/config/index.ts';
 import { logger } from './server/utils/logger.ts';
 import { errorHandler } from './server/middlewares/errorHandler.ts';
@@ -61,6 +60,7 @@ async function bootstrap() {
     });
   } else {
     logger.info('Mounting Vite middleware for SPA serving and Hot-Module development...');
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

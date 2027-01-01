@@ -18,8 +18,19 @@ type SortOption = 'NEWEST' | 'OLDEST' | 'HIGHEST_AMOUNT' | 'LOWEST_AMOUNT';
 
 const PAGE_SIZE = 30;
 
-const formatAuditAmount = (rawAmount: string | number | undefined): string => {
-  const value = parseFloat(String(rawAmount ?? '0'));
+const getNativeSymbol = (network: string): string => {
+  if (network === 'USDT_BEP20') return 'BNB';
+  if (network === 'USDT_POLYGON') return 'POL';
+  return 'TRX';
+};
+
+const formatAuditAmount = (job: SweepJob): string => {
+  const value = parseFloat(String(job.amount ?? '0'));
+  if (job.sweepType === 'USER_GAS_TO_HOT') {
+    const sym = getNativeSymbol(job.network);
+    const formatted = isNaN(value) || value === 0 ? '0.0000' : value.toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+    return `${formatted} ${sym}`;
+  }
   return `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
@@ -187,12 +198,24 @@ export const SweepAuditLogsTable: React.FC<SweepAuditLogsTableProps> = ({
                       {job.id.slice(0, 8)}...
                     </td>
                     <td className="py-3 px-4">
-                      <Badge color={job.sweepType === 'USER_TO_HOT' ? 'blue' : 'purple'}>
-                        {job.sweepType === 'USER_TO_HOT' ? 'USER → HOT' : 'HOT → COLD'}
+                      <Badge
+                        color={
+                          job.sweepType === 'USER_TO_HOT'
+                            ? 'blue'
+                            : job.sweepType === 'USER_GAS_TO_HOT'
+                            ? 'emerald'
+                            : 'purple'
+                        }
+                      >
+                        {job.sweepType === 'USER_TO_HOT'
+                          ? 'USER → HOT'
+                          : job.sweepType === 'USER_GAS_TO_HOT'
+                          ? 'GAS → HOT'
+                          : 'HOT → COLD'}
                       </Badge>
                     </td>
                     <td className="py-3 px-4 text-gray-900 dark:text-slate-100 font-extrabold text-xs">
-                      {formatAuditAmount(job.amount)}
+                      {formatAuditAmount(job)}
                     </td>
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-1 text-xs font-mono text-gray-700 dark:text-gray-300">

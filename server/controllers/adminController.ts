@@ -583,14 +583,19 @@ export class AdminController {
         throw new ApiError(401, 'Authentication credentials required', 'UNAUTHORIZED');
       }
 
-      const { addressId } = req.body;
-      if (!addressId) {
-        throw new ApiError(400, 'Address ID is required.', 'BAD_REQUEST');
+      const addressId = typeof req.body?.addressId === 'string' ? req.body.addressId.trim() : '';
+      if (!addressId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(addressId)) {
+        throw new ApiError(400, 'Valid Address ID is required.', 'BAD_REQUEST');
       }
 
       const result = await treasuryService.sweepUserNativeGas(addressId, req.user.uid);
       if (!result.success) {
-        throw new ApiError(500, result.error || 'Failed to execute gas collection operation.', 'INTERNAL_ERROR');
+        const isInsufficientDust = result.error?.toLowerCase().includes('lower than network transaction fee');
+        throw new ApiError(
+          isInsufficientDust ? 400 : 500,
+          result.error || 'Failed to execute gas collection operation.',
+          isInsufficientDust ? 'INSUFFICIENT_DUST_FOR_FEE' : 'INTERNAL_ERROR'
+        );
       }
 
       return sendSuccess(res, result, 200);
@@ -608,13 +613,14 @@ export class AdminController {
         throw new ApiError(401, 'Authentication credentials required', 'UNAUTHORIZED');
       }
 
-      const { network } = req.body;
-      if (!network) {
-        throw new ApiError(400, 'Network parameter is required.', 'BAD_REQUEST');
+      const rawNetwork = typeof req.body?.network === 'string' ? req.body.network.trim().toUpperCase() : '';
+      const allowedNetworks = ['USDT_BEP20', 'USDT_POLYGON', 'USDT_TRC20'];
+      if (!allowedNetworks.includes(rawNetwork)) {
+        throw new ApiError(400, 'Valid network parameter is required (USDT_BEP20, USDT_POLYGON, or USDT_TRC20).', 'BAD_REQUEST');
       }
 
-      const results = await treasuryService.sweepAllUserNativeGas(network, req.user.uid);
-      return sendSuccess(res, { results }, 200);
+      const batchResult = await treasuryService.sweepAllUserNativeGas(rawNetwork, req.user.uid);
+      return sendSuccess(res, batchResult, 200);
     } catch (error) {
       next(error);
     }

@@ -1,0 +1,42 @@
+services:
+  - type: web
+    name: metafirm-backend
+    runtime: node
+    plan: starter
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: BLOCKCHAIN_PROVIDER
+        value: rpc
+      - key: BLOCKCHAIN_ENV
+        value: production
+      - key: IS_TESTNET
+        value: "false"
+      - key: DATABASE_SSL
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: FRONTEND_URL
+        value: https://metafirm.app
+      - key: CLIENT_URL
+        value: https://metafirm.app
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: MASTER_SEED_MNEMONIC
+        sync: false
+      - key: BSC_RPC_URL
+        sync: false
+      - key: POLYGON_RPC_URL
+        sync: false
+      - key: TRON_RPC_URL
+        sync: false

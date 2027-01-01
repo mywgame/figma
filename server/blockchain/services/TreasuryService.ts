@@ -802,24 +802,81 @@ export class TreasuryService {
       .from(depositAddresses)
       .where(eq(depositAddresses.network, cleanNetwork));
 
-    logger.info(`[TreasuryService] Evaluating native gas collection for ${addresses.length} addresses on ${cleanNetwork}`);
+    logger.info(`[TreasuryService] Evaluating native gas/dust collection for ${addresses.length} addresses on ${cleanNetwork}`);
 
-    const results = [];
-    for (const addr of addresses) {
-      try {
-        const balStr = await this.provider.getNativeBalance(cleanNetwork, addr.address);
-        const balFloat = parseFloat(balStr || '0');
-        if (balFloat > 0) {
-          const res = await this.sweepUserNativeGas(addr.id, adminUid);
-          results.push({ address: addr.address, nativeBalance: balStr, ...res });
-        }
-      } catch (err: any) {
-        logger.warn(`[TreasuryService] Failed gas sweep for ${addr.address}: ${err.message}`);
-        results.push({ address: addr.address, success: false, error: err.message });
+    const results: any[] = [];
+    let broadcastedCount = 0;
+    let skippedZeroCount = 0;
+    let skippedDustCount = 0;
+    let failedCount = 0;
+
+    // Fetch live native balances in controlled concurrency batches to avoid RPC throttling
+    const liveBalances = new Map<string, string>();
+    const concurrency = 5;
+    for (let i = 0; i < addresses.length; i += concurrency) {
+      const batch = addresses.slice(i, i + concurrency);
+      await Promise.all(
+        batch.map(async (addr) => {
+          try {
+            const balStr = await this.provider.getNativeBalance(cleanNetwork, addr.address);
+            const val = balStr || '0.00000000';
+            liveBalances.set(addr.id, val);
+            if (val !== addr.nativeBalance) {
+              await db
+                .update(depositAddresses)
+                .set({ nativeBalance: val, updatedAt: new Date() })
+                .where(eq(depositAddresses.id, addr.id));
+            }
+          } catch {
+            liveBalances.set(addr.id, addr.nativeBalance || '0.00000000');
+          }
+        })
+      );
+      if (i + concurrency < addresses.length) {
+        await new Promise((r) => setTimeout(r, 80));
       }
     }
 
-    return results;
+    for (const addr of addresses) {
+      const balStr = liveBalances.get(addr.id) || '0.00000000';
+      const balFloat = parseFloat(balStr);
+      if (balFloat <= 0) {
+        skippedZeroCount++;
+        continue;
+      }
+
+      try {
+        const res = await this.sweepUserNativeGas(addr.id, adminUid);
+        if (res.success) {
+          broadcastedCount++;
+        } else if (res.error?.toLowerCase().includes('lower than network transaction fee')) {
+          skippedDustCount++;
+        } else {
+          failedCount++;
+        }
+        results.push({ addressId: addr.id, address: addr.address, nativeBalance: balStr, ...res });
+      } catch (err: any) {
+        const msg = err?.message || 'Unknown error';
+        if (msg.toLowerCase().includes('lower than network transaction fee')) {
+          skippedDustCount++;
+        } else {
+          failedCount++;
+        }
+        logger.warn(`[TreasuryService] Failed gas sweep for ${addr.address}: ${msg}`);
+        results.push({ addressId: addr.id, address: addr.address, nativeBalance: balStr, success: false, error: msg });
+      }
+    }
+
+    return {
+      results,
+      summary: {
+        totalAddresses: addresses.length,
+        broadcastedCount,
+        skippedZeroCount,
+        skippedDustCount,
+        failedCount,
+      },
+    };
   }
 
   /**
@@ -1060,7 +1117,7 @@ export class TreasuryService {
       throw new Error(`Only failed sweep jobs can be retried. Current status is: ${job.status}`);
     }
 
-    logger.info(`[TreasuryService] Retrying failed sweep job ${jobId} of ${job.amount} USDT on ${job.network}`);
+    logger.info(`[TreasuryService] Retrying failed ${job.sweepType} job ${jobId} of ${job.amount} on ${job.network}`);
 
     await db
       .update(treasurySweepJobs)
@@ -1072,7 +1129,48 @@ export class TreasuryService {
       .where(eq(treasurySweepJobs.id, jobId));
 
     try {
-      const txHash = await this.provider.broadcastTransaction(job.network, job.destinationAddress, job.amount);
+      let txHash: string;
+      if (job.sweepType === 'USER_GAS_TO_HOT') {
+        const addrRows = await db
+          .select()
+          .from(depositAddresses)
+          .where(and(eq(depositAddresses.address, job.sourceAddress), eq(depositAddresses.network, job.network)))
+          .limit(1);
+        const addr = addrRows[0];
+        if (!addr || addr.derivationIndex === null || addr.derivationIndex === undefined) {
+          throw new Error(`Deposit address derivation key missing for ${job.sourceAddress}.`);
+        }
+        const childPrivateKey = await keyManager.derivePrivateKey(job.network, addr.derivationIndex);
+        const providerWithNative = this.provider as any;
+        if (typeof providerWithNative.broadcastNativeTransaction !== 'function') {
+          throw new Error(`Native gas collection is not supported by active provider for ${job.network}.`);
+        }
+        txHash = await providerWithNative.broadcastNativeTransaction(
+          job.network,
+          job.destinationAddress,
+          job.amount,
+          childPrivateKey
+        );
+      } else if (job.sweepType === 'USER_TO_HOT') {
+        const addrRows = await db
+          .select()
+          .from(depositAddresses)
+          .where(and(eq(depositAddresses.address, job.sourceAddress), eq(depositAddresses.network, job.network)))
+          .limit(1);
+        const addr = addrRows[0];
+        if (!addr || addr.derivationIndex === null || addr.derivationIndex === undefined) {
+          throw new Error(`Deposit address derivation key missing for ${job.sourceAddress}.`);
+        }
+        const childPrivateKey = await keyManager.derivePrivateKey(job.network, addr.derivationIndex);
+        txHash = await this.provider.broadcastTransaction(
+          job.network,
+          job.destinationAddress,
+          job.amount,
+          childPrivateKey
+        );
+      } else {
+        txHash = await this.provider.broadcastTransaction(job.network, job.destinationAddress, job.amount);
+      }
 
       // Broadcast succeeded — do NOT credit any balance and do NOT mark COMPLETED yet.
       // This job now sits in AWAITING_CONFIRMATION and is picked up by the appropriate

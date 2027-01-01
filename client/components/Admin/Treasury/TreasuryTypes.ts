@@ -10,7 +10,7 @@ export interface SweepJob {
   network: string;
   sourceAddress: string;
   destinationAddress: string;
-  sweepType: 'USER_TO_HOT' | 'HOT_TO_COLD';
+  sweepType: 'USER_TO_HOT' | 'HOT_TO_COLD' | 'USER_GAS_TO_HOT';
   status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'AWAITING_CONFIRMATION';
   amount: string;
   txHash: string | null;
@@ -28,6 +28,8 @@ export interface DepositAddress {
   network: string;
   address: string;
   onChainBalance: string;
+  nativeGasBalance?: string;
+  nativeBalance?: string;
   createdAt?: string | Date | null;
   dsUserId?: string | null;
   userName?: string | null;
